@@ -1,6 +1,7 @@
 import {
   authRouter,
   inventoryRouter,
+  ordersRouter,
   shipmentsRouter,
 } from './modules/index.js';
 import { Failure } from './common/failure.js';
@@ -24,12 +25,13 @@ export function createApp(): Application {
   app.use(express.urlencoded({ extended: true }));
 
   app.use('/api/auth', authRouter);
+  app.use('/api/orders', ordersRouter);
   app.use('/api/inventory', inventoryRouter);
   app.use('/api/shipments', shipmentsRouter);
   const errors: ErrorRequestHandler = (err, req, res, next) => {
     if (err instanceof Failure)
       return void res.status(err.status).json({ error: err.message });
-    if (err instanceof mongoose.Error.VersionError)
+    if (err.code === 11000 || err instanceof mongoose.Error.VersionError)
       return void res
         .status(409)
         .json({ error: 'Record already updated. Check the latest values.' });
@@ -44,3 +46,4 @@ export function createApp(): Application {
   app.use(errors);
   return app;
 }
+
