@@ -1,3 +1,4 @@
+import { identity } from '../modules/auth/auth.service.js';
 import type { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { env } from './env.js';
@@ -12,6 +13,21 @@ export function initializeSocket(httpServer: HttpServer): SocketIOServer {
     },
   });
 
+  io.use(async (socket, next) => {
+    const actor = await identity(socket.handshake.auth.token);
+    if (!actor) return next(new Error('Unauthorized'));
+    socket.data.actor = actor;
+    next();
+  });
+  io.on('connection', (socket) => {
+    const actor = socket.data.actor;
+    socket.join(actor.role === 'admin' ? 'admin' : actor.id);
+    const timeout = setTimeout(
+      () => socket.disconnect(true),
+      Math.min(2147483647, Math.max(0, actor.expires - Date.now())),
+    );
+    socket.once('disconnect', () => clearTimeout(timeout));
+  });
   return io;
 }
 

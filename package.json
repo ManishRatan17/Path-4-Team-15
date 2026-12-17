@@ -11,9 +11,13 @@
     "build:client": "npm --prefix client run build",
     "build:server": "npm --prefix server run build",
     "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
-    "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "test": "npm run build:server && node workflow.mjs"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "mongodb-memory-server-core": "^11.4.0",
+    "playwright": "^1.65.1",
+    "prettier": "^3.10.1"
   }
 }

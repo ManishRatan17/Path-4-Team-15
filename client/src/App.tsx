@@ -1,27 +1,283 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
-import { AdminLayout, CustomerLayout, DeliveryLayout } from '@/layouts';
-import { PlaceholderPage } from '@/pages';
+﻿import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Layers, LogOut, Plus, Truck } from 'lucide-react';
+import { createSocketClient } from './lib/socket';
+import {
+  api,
+  logout,
+  type Actor,
+  type Shipment,
+  type Options,
+} from './services';
+import Tracking from './pages/Tracking';
 
-export function App() {
+function Brand() {
   return (
-    <Routes>
-      <Route path="/" element={<Navigate to="/customer" replace />} />
-
-      <Route path="/customer" element={<CustomerLayout />}>
-        <Route index element={<PlaceholderPage title="Customer Portal" />} />
-      </Route>
-
-      <Route path="/admin" element={<AdminLayout />}>
-        <Route index element={<PlaceholderPage title="Admin Portal" />} />
-      </Route>
-
-      <Route path="/delivery" element={<DeliveryLayout />}>
-        <Route index element={<PlaceholderPage title="Delivery Portal" />} />
-      </Route>
-
-      <Route path="*" element={<PlaceholderPage title="Not Found" />} />
-    </Routes>
+    <strong className="brand">
+      <Layers /> Dunder Mifflin
+    </strong>
   );
 }
-
-export default App;
+function Login() {
+  const login = useMutation({
+    mutationFn: (data: FormData) =>
+      api<{ token: string }>('/auth/login', 'POST', Object.fromEntries(data)),
+    onSuccess: ({ token }) => {
+      sessionStorage.setItem('token', token);
+      location.replace('/');
+    },
+  });
+  return (
+    <main className="login">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          login.mutate(new FormData(e.currentTarget));
+        }}
+      >
+        <Brand />
+        <small>Paper supply network</small>
+        <h1>Shipment tracking</h1>
+        <label>
+          Work email
+          <input type="email" name="email" autoComplete="username" required />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        {login.error && <p role="alert">{login.error.message}</p>}
+        <button disabled={login.isPending}>Sign in →</button>
+      </form>
+    </main>
+  );
+}
+export default function App() {
+  const token = sessionStorage.getItem('token');
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: () => api<Actor>('/auth/me'),
+    enabled: !!token,
+    refetchInterval: 30000,
+  });
+  if (!token) return <Login />;
+  if (!me.data)
+    return (
+      <main>
+        {me.error ? (
+          <button onClick={() => me.refetch()}>
+            Connection failed · Retry
+          </button>
+        ) : (
+          'Signing in…'
+        )}
+      </main>
+    );
+  return <Dashboard actor={me.data} />;
+}
+function Dashboard({ actor }: { actor: Actor }) {
+  const cache = useQueryClient();
+  const admin = actor.role === 'admin';
+  const [live, setLive] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [selected, select] = useState('');
+  const list = useQuery({
+    queryKey: ['shipments'],
+    queryFn: () => api<Shipment[]>('/shipments'),
+    refetchInterval: live ? false : 5000,
+  });
+  const { data: options, error } = useQuery({
+    queryKey: ['options'],
+    queryFn: () => api<Options>('/shipments/options'),
+    enabled: admin,
+  });
+  useEffect(() => {
+    window.history.replaceState(null, '', '/' + actor.role);
+    const socket = createSocketClient();
+    socket.auth = { token: sessionStorage.getItem('token') };
+    const refresh = () => cache.invalidateQueries({ queryKey: ['shipments'] });
+    socket.on('connect', () => {
+      setLive(true);
+      refresh();
+    });
+    socket.on('shipments:changed', refresh);
+    socket.on('disconnect', () => setLive(false));
+    socket.on('connect_error', () => setLive(false));
+    const retry = setInterval(() => {
+      if (!socket.active) socket.connect();
+    }, 5000);
+    socket.connect();
+    return () => {
+      clearInterval(retry);
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
+  }, [actor.role, cache]);
+  const save = useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: unknown }) =>
+      api<Shipment>(
+        id ? '/shipments/' + id : '/shipments',
+        id ? 'PATCH' : 'POST',
+        body,
+      ),
+    onSuccess: (item) => {
+      select(item._id);
+      setOpen(false);
+      setSearch('');
+    },
+    onSettled: () => cache.invalidateQueries({ queryKey: ['shipments'] }),
+  });
+  const rows = (list.data ?? []).filter((s) =>
+    (s._id + ' ' + s.stops.at(-1))
+      .toLowerCase()
+      .includes(search.trim().toLowerCase()),
+  );
+  const current = rows.find((s) => s._id === selected) ?? rows[0];
+  return (
+    <>
+      <header>
+        <nav>
+          <Brand />
+          <span className={live ? 'online' : ''}>
+            {live ? '● Live' : '○ Reconnecting'}
+          </span>
+          <span>{actor.name}</span>
+          <button aria-label="Sign out" onClick={logout}>
+            <LogOut size={18} />
+          </button>
+        </nav>
+      </header>
+      <main>
+        <small>
+          {actor.role === 'delivery' ? 'Delivery person' : actor.role} portal
+        </small>
+        <div className="row">
+          <h1>
+            {admin
+              ? 'All shipments'
+              : actor.role === 'delivery'
+                ? 'Assigned shipments'
+                : 'My shipments'}
+          </h1>
+          {admin && (
+            <button
+              disabled={!options}
+              onClick={() => {
+                setOpen(!open);
+                save.reset();
+              }}
+            >
+              {open ? (
+                'Cancel'
+              ) : (
+                <>
+                  <Plus size={17} />
+                  New shipment
+                </>
+              )}
+            </button>
+          )}
+        </div>
+        {open && options && (
+          <form
+            className="create"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              save.mutate({
+                body: {
+                  ...Object.fromEntries(data),
+                  eta: new Date(String(data.get('eta'))).toISOString(),
+                },
+              });
+            }}
+          >
+            <label>
+              From
+              <input readOnly value="Bengaluru · Mill & warehouse" />
+            </label>
+            <label>
+              Destination
+              <select name="destination">
+                {Object.keys(options.routes).map((city) => (
+                  <option key={city} value={city}>
+                    {city === 'Mumbai' ? city : 'Sriperumbudur (Chennai)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Customer
+              <select required name="customer">
+                {options.people
+                  .filter((p) => p.role === 'customer')
+                  .map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              ETA (local time)
+              <input required name="eta" type="datetime-local" />
+            </label>
+            <button disabled={save.isPending}>Create shipment</button>
+          </form>
+        )}
+        {(error || list.error || save.error) && (
+          <p role="alert">{(error || list.error || save.error)?.message}</p>
+        )}
+        <div className="grid">
+          <aside>
+            <input
+              placeholder="Search tracking ID or destination"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {rows.map((s) => (
+              <button
+                key={s._id}
+                className={current === s ? 'active' : ''}
+                onClick={() => {
+                  select(s._id);
+                  save.reset();
+                }}
+              >
+                <b>
+                  <Truck size={17} /> Bengaluru → {s.stops.at(-1)}
+                </b>
+                <code>{s._id}</code>
+                <span>{s.status}</span>
+              </button>
+            ))}
+          </aside>
+          {current ? (
+            <Tracking
+              key={current._id}
+              item={current}
+              actor={actor}
+              options={options}
+              busy={save.isPending}
+              update={(body) => save.mutate({ id: current._id, body })}
+            />
+          ) : (
+            <article>
+              {list.isPending
+                ? 'Loading shipments…'
+                : search
+                  ? 'No matching shipments.'
+                  : 'No shipments yet.'}
+            </article>
+          )}
+        </div>
+      </main>
+    </>
+  );
+}
