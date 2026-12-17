@@ -12,6 +12,7 @@ import {
 import { lazy, Suspense } from 'react';
 import './pages/inventory.css';
 import type { Row } from './pages/Inventory';
+import { Shop, Orders, type Purchase } from './pages/Orders';
 import Tracking from './pages/Tracking';
 
 const Inventory = lazy(() => import('./pages/Inventory'));
@@ -91,9 +92,31 @@ function Dashboard({ actor }: { actor: Actor }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, select] = useState('');
-  const [inventory, setInventory] = useState(
-    location.hash === '#inventory' && admin,
+  const customer = actor.role === 'customer';
+  const [page, setPage] = useState(
+    location.hash === '#inventory' && admin
+      ? 'inventory'
+      : location.hash === '#shop' && customer
+        ? 'shop'
+        : location.hash === '#orders' && (admin || customer)
+          ? 'orders'
+          : 'shipments',
   );
+  const orders = useQuery({
+    queryKey: ['orders'],
+    queryFn: () => api<Purchase[]>('/orders'),
+    enabled: admin || customer,
+    refetchInterval: live ? false : 5000,
+  });
+  const pending = orders.data?.filter((o) => o.state === 'Pending').length ?? 0;
+  function track(id: string) {
+    select(id);
+    setSearch('');
+    setOpen(false);
+    save.reset();
+    setPage('shipments');
+    cache.invalidateQueries({ queryKey: ['shipments'] });
+  }
   const [sku, setSku] = useState('');
   const stock = useQuery({
     queryKey: ['inventory'],
@@ -115,9 +138,9 @@ function Dashboard({ actor }: { actor: Actor }) {
     window.history.replaceState(
       null,
       '',
-      '/' + actor.role + (inventory ? '#inventory' : ''),
+      '/' + actor.role + (page === 'shipments' ? '' : '#' + page),
     );
-  }, [inventory, actor.role]);
+  }, [page, actor.role]);
   useEffect(() => {
     const socket = createSocketClient();
     socket.auth = { token: sessionStorage.getItem('token') };
@@ -125,7 +148,15 @@ function Dashboard({ actor }: { actor: Actor }) {
     const refreshStock = () =>
       cache.invalidateQueries({ queryKey: ['inventory'] });
     socket.on('inventory:changed', refreshStock);
+    const refreshOrders = () =>
+      cache.invalidateQueries({ queryKey: ['orders'] });
+    const refreshCatalog = () =>
+      cache.invalidateQueries({ queryKey: ['catalog'] });
+    socket.on('orders:changed', refreshOrders);
+    socket.on('catalog:changed', refreshCatalog);
     socket.on('connect', () => {
+      refreshOrders();
+      refreshCatalog();
       setLive(true);
       refreshStock();
       refresh();
@@ -182,34 +213,59 @@ function Dashboard({ actor }: { actor: Actor }) {
         <small>
           {actor.role === 'delivery' ? 'Delivery person' : actor.role} portal
         </small>
-        {admin && (
+        {(admin || customer) && (
           <div className="tabs">
+            {customer && (
+              <button
+                aria-pressed={page === 'shop'}
+                onClick={() => setPage('shop')}
+              >
+                Shop
+              </button>
+            )}
             <button
-              aria-pressed={!inventory}
-              onClick={() => setInventory(false)}
+              aria-pressed={page === 'orders'}
+              onClick={() => setPage('orders')}
+            >
+              Orders{pending ? ' (' + pending + ')' : ''}
+            </button>
+            <button
+              aria-pressed={page === 'shipments'}
+              onClick={() => setPage('shipments')}
             >
               Shipments
             </button>
-            <button aria-pressed={inventory} onClick={() => setInventory(true)}>
-              Inventory
-            </button>
+            {admin && (
+              <button
+                aria-pressed={page === 'inventory'}
+                onClick={() => setPage('inventory')}
+              >
+                Inventory
+              </button>
+            )}
           </div>
         )}
-        {inventory ? (
+        {page === 'shop' ? (
+          <Shop actor={actor} live={live} complete={() => setPage('orders')} />
+        ) : page === 'orders' ? (
+          orders.error ? (
+            <p role="alert">{orders.error.message}</p>
+          ) : orders.data ? (
+            <Orders
+              orders={orders.data}
+              admin={admin}
+              options={options}
+              track={track}
+            />
+          ) : (
+            'Loading orders...'
+          )
+        ) : page === 'inventory' ? (
           <>
             {stock.error && <p role="alert">{stock.error.message}</p>}
             {stock.data ? (
               <Suspense fallback="Loading inventory...">
-                <Inventory
-                  rows={stock.data}
-                  track={(id) => {
-                    select(id);
-                    setSearch('');
-                    setOpen(false);
-                    save.reset();
-                    setInventory(false);
-                  }}
-                />
+                <Inventory rows={stock.data} track={track} />
               </Suspense>
             ) : (
               'Loading inventory...'
