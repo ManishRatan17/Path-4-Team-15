@@ -1,0 +1,104 @@
+﻿.tabs,
+.warnings,
+.movement,
+.metrics {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.tabs button {
+  background: white;
+  color: #284760;
+  border: 1px solid #dae5ed;
+}
+.tabs [aria-pressed='true'] {
+  background: #102942;
+  color: white;
+}
+.warnings button,
+.warning {
+  background: #fff0db;
+  color: #93430b;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.stock-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.stock-layout article {
+  min-width: 0;
+}
+.inventory section strong {
+  font-size: 23px;
+}
+.inventory section {
+  margin-bottom: 8px;
+}
+.inventory aside button {
+  margin: 0 0 8px;
+  gap: 4px;
+}
+.inventory aside span {
+  font-size: 13px;
+}
+.advice {
+  background: #ebfaf6;
+  padding: 16px;
+  border-radius: 12px;
+  margin: 18px 0;
+}
+.advice h3 {
+  margin: 0 0 4px;
+}
+.advice button {
+  margin-top: 12px;
+}
+.metrics {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.movement {
+  align-items: end;
+  border-top: 1px solid #dae5ed;
+  padding-top: 16px;
+}
+.movement label {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+.inventory summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 14px 0;
+}
+.inventory details {
+  margin-top: 14px;
+}
+@media (max-width: 850px) {
+  .stock-layout {
+    grid-template-columns: 100%;
+  }
+  .inventory aside {
+    display: flex;
+    gap: 8px;
+  }
+  .inventory aside button {
+    min-width: 215px;
+    margin: 0;
+  }
+  .inventory select {
+    max-width: 100%;
+  }
+  .movement label {
+    flex-basis: 100%;
+  }
+  .inventory section {
+    gap: 18px;
+  }
+}

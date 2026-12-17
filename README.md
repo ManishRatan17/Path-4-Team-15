@@ -107,3 +107,24 @@ npm run dev
 ### Browser integration test
 
 Run **npx playwright install chromium** and **npm test** from the root. The test starts a separate MongoDB process, Express on a temporary port and Vite on port 15173. The first run downloads MongoDB. Five isolated Chromium sessions exercise both routes, access controls, live updates, reconnect recovery, duplicate submissions and persisted history. The test database is discarded at exit.
+
+## Checkpoint 2 - Inventory Predictor
+
+Sign in as admin and select **Inventory**. The seed command adds four simulated products and 14 days of sample sales without resetting existing products. To use real records, add a new size/GSM combination and record external receipts and local customer sales in reams. Avoid seeding a production database.
+
+1. Choose Mumbai and A4 80 GSM. Review available stock, demand, safety stock and the proposed quantity.
+2. Approve the Bengaluru transfer and assign a delivery person. Approval reserves stock at the mill.
+3. Start transit in the delivery tab. Select the transfer by ID if another shipment is open. Dispatch removes mill stock. Mark every city reached, then confirm delivery.
+4. As admin, open the transfer and confirm warehouse receipt after counting the paper. This credits Mumbai and clears the incoming balance. A second admin tab can follow the updates live.
+
+Customer shipments can carry a paper product and quantity. These count as Bengaluru demand on dispatch. Tracking-only shipments retain Checkpoint 1 behavior and have no inventory effect. Local sales debit the selected warehouse. Never enter a dispatched customer order again as a local sale.
+
+### Forecast assumptions
+
+- Daily demand uses IST calendar dates through today, including zero-sale days since opening. The forecast averages the trailing 7- and 14-day means and flags shorter histories. Zero demand produces no stockout date.
+- Lead times are five days for mill supply, three to Mumbai and two to Sriperumbudur. Safety stock is two days of demand. The reorder point is rounded-up lead demand plus safety stock.
+- Coverage and risk use available stock before receipts. A critical alert means stock may run out within lead time. Incoming includes in-transit stock and reduces ordering needs. One open transfer per destination and product prevents duplicate orders.
+- The target adds seven days of sales beyond lead time and safety stock. Bengaluru transfers are capped at the mill surplus above its own reorder point. External receipts must be recorded manually.
+- One product document contains its append-only ledger and stock-linked shipments. MongoDB optimistic concurrency protects each write on standalone deployments. At larger volumes, move historical records to an archive with balance snapshots before approaching MongoDB's document size limit.
+
+Run **npm test** to exercise both checkpoints against an isolated MongoDB instance and Chromium. The inventory checks include concurrent submissions, stock conservation, access controls, receipt gating, customer demand and live alerts.

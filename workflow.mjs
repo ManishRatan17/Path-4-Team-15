@@ -155,6 +155,216 @@ try {
   await see(admin, 'Delivered');
   assert.equal((await (await request(customer)).json()).length, 1);
   assert.equal((await (await request(admin)).json()).length, 2);
+  const { forecast } =
+    await import('./server/dist/modules/inventory/inventory.forecast.js');
+  assert.equal(forecast([], 0, 0, 3, Date.now()).risk, 'Unknown');
+  assert.equal(forecast([0, 0], 100, 0, 3, Date.now()).stockout, null);
+  assert.equal(forecast([10, 20], 0, 0, 3, Date.now()).daily, 15);
+  const result = forecast(
+    [...Array(7).fill(10), ...Array(7).fill(20)],
+    45,
+    0,
+    3,
+    Date.now(),
+  );
+  assert.equal(result.daily, 17.5);
+  assert.equal(result.reorder, 88);
+  const watcher = await login('admin');
+  const inventory = async (page, body) =>
+    fetch(url + '/api/inventory', {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization:
+          'Bearer ' + (await page.evaluate(() => sessionStorage.token)),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const read = async () =>
+    (await (await inventory(admin)).json()).filter((r) => r.sku === 'A4-80');
+  assert.equal((await inventory(driver)).status, 403);
+  assert.equal((await inventory(customer)).status, 403);
+  const [mill, mumbai] = await read();
+  assert.equal(mumbai.risk, 'Critical');
+  assert.equal(mumbai.source, 'Bengaluru');
+  const { site, sku, version, quantity, day } = mumbai;
+  const approve = { site, sku, version, quantity, day, action: 'approve' };
+  assert.equal(
+    (await inventory(admin, { ...approve, quantity: quantity + 1 })).status,
+    409,
+  );
+  for (const page of [admin, watcher]) {
+    await page.getByRole('button', { name: 'Inventory', exact: true }).click();
+    await page.getByLabel('Warehouse', { exact: true }).selectOption('Mumbai');
+  }
+  await admin
+    .getByText('Approve ' + quantity + ' reams from Bengaluru')
+    .click();
+  await watcher.getByText('Open transfer').waitFor({ timeout: 3500 });
+  await see(admin, 'Created');
+  const transfer = '/' + (await admin.locator('article code').innerText());
+  assert.equal((await inventory(admin, approve)).status, 409);
+  assert.equal(
+    (await request(admin, transfer, { action: 'receive' })).status,
+    409,
+  );
+  let [origin, destination] = await read();
+  assert.equal(origin.reserved, quantity);
+  assert.equal(origin.onHand, mill.onHand);
+  assert.equal(destination.incoming, quantity);
+  assert.equal(destination.quantity, 0);
+  await admin
+    .getByLabel('Delivery person')
+    .selectOption({ label: 'Ravi Kumar' });
+  await admin.getByRole('button', { name: 'Assign', exact: true }).click();
+  await driver
+    .locator('aside button')
+    .filter({ hasText: transfer.slice(1) })
+    .click();
+  await see(driver, 'Assigned');
+  await driver.getByText('Start transit').click();
+  await watcher
+    .getByText('ETA ', { exact: false })
+    .filter({ hasText: 'Transfer pending' })
+    .waitFor();
+  await see(admin, 'In transit');
+  assert.equal(
+    (await request(driver, transfer, { action: 'dispatch' })).status,
+    409,
+  );
+  [origin, destination] = await read();
+  assert.equal(origin.reserved, 0);
+  assert.equal(origin.onHand, mill.onHand - quantity);
+  assert.equal(destination.transit, quantity);
+  assert.deepEqual(origin.demand, mill.demand);
+  for (const city of [
+    'Tumakuru',
+    'Chitradurga',
+    'Hubballi',
+    'Belagavi',
+    'Kolhapur',
+    'Pune',
+    'Mumbai',
+  ]) {
+    await driver.getByRole('button', { name: 'Reached ' + city }).click();
+  }
+  await driver.getByText('Confirm delivery').click();
+  await watcher
+    .getByText(/Awaiting warehouse receipt/)
+    .waitFor({ timeout: 3500 });
+  assert.equal((await read())[1].available, mumbai.available);
+  assert.equal(
+    (await request(driver, transfer, { action: 'receive' })).status,
+    403,
+  );
+  await admin.getByText('Confirm warehouse receipt').click();
+  await watcher
+    .locator('article .badge')
+    .getByText('Healthy')
+    .waitFor({ timeout: 3500 });
+  assert.equal(
+    (await request(admin, transfer, { action: 'receive' })).status,
+    409,
+  );
+  [origin, destination] = await read();
+  assert.equal(destination.incoming, 0);
+  assert.equal(destination.available, mumbai.available + quantity);
+  assert.deepEqual(destination.demand, mumbai.demand);
+  assert.equal((await (await request(customer)).json()).length, 1);
+  const sale = {
+    sku,
+    site,
+    action: 'sale',
+    quantity: 10,
+    requestId: crypto.randomUUID(),
+    version: destination.version,
+  };
+  assert.equal(
+    (await inventory(admin, { ...sale, quantity: 999999 })).status,
+    409,
+  );
+  assert.deepEqual(
+    (await Promise.all([inventory(admin, sale), inventory(admin, sale)]))
+      .map((r) => r.status)
+      .sort(),
+    [200, 409],
+  );
+  assert.equal(
+    (await read())[1].demand.at(-1).quantity,
+    mumbai.demand.at(-1).quantity + 10,
+  );
+  await watcher.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await watcher.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  const people = (await (await request(admin, '/options')).json()).people;
+  const order = {
+    customer: people.find((p) => p.role === 'customer')._id,
+    destination: 'Mumbai',
+    eta: '2099-01-01T00:00:00.000Z',
+    cargo: { sku, quantity: 25, requestId: crypto.randomUUID() },
+  };
+  const createOrder = async () =>
+    fetch(url + '/api/shipments', {
+      method: 'POST',
+      headers: {
+        Authorization:
+          'Bearer ' + (await admin.evaluate(() => sessionStorage.token)),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(order),
+    });
+  const created = await createOrder();
+  assert.equal(created.status, 201);
+  const orderId = '/' + (await created.json())._id;
+  assert.equal((await createOrder()).status, 409);
+  assert.equal((await read())[0].reserved, 25);
+  assert.equal(
+    (
+      await request(admin, orderId, {
+        action: 'assign',
+        driver: people.find((p) => p.name === 'Ravi Kumar')._id,
+      })
+    ).status,
+    200,
+  );
+  const dispatch = () => request(driver, orderId, { action: 'dispatch' });
+  assert.deepEqual(
+    (await Promise.all([dispatch(), dispatch()])).map((r) => r.status).sort(),
+    [200, 409],
+  );
+  const after = (await read())[0];
+  assert.equal(after.onHand, origin.onHand - 25);
+  assert.equal(
+    after.demand.at(-1).quantity,
+    origin.demand.at(-1).quantity + 25,
+  );
+  assert.equal(after.reserved, 0);
+  const newPaper = { action: 'create', size: 'A4', gsm: 105 };
+  assert.equal((await inventory(admin, newPaper)).status, 200);
+  assert.equal((await inventory(admin, newPaper)).status, 409);
+  const fresh = (await (await inventory(admin)).json()).find(
+    (r) => r.sku === 'A4-105',
+  );
+  assert.equal(fresh.demand.length, 1);
+  assert.equal(
+    (
+      await inventory(admin, {
+        sku: fresh.sku,
+        site: fresh.site,
+        version: fresh.version,
+        quantity: 100,
+        action: 'supply',
+        requestId: crypto.randomUUID(),
+      })
+    ).status,
+    200,
+  );
+  console.log(
+    'Inventory forecast, reservation, dispatch, receipt, demand, live alerts and duplicate protection passed',
+  );
   console.log(
     'Live workflow, reconnect, role isolation, ordering, concurrency and persistence passed',
   );

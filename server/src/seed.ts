@@ -1,10 +1,12 @@
-﻿import mongoose from 'mongoose';
+﻿import { seedInventory } from './modules/inventory/inventory.seed.js';
+import mongoose from 'mongoose';
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
 import { connectDatabase } from './config/db.js';
 import { User } from './modules/auth/auth.model.js';
 async function seed() {
   await connectDatabase();
+  await seedInventory();
   for (const [role, name, alias] of [
     ['admin', 'Ananya Rao', 'admin'],
     ['customer', 'Cedar Press', 'customer'],

@@ -2,7 +2,11 @@
 export type Actor = { role: 'admin' | 'customer' | 'delivery'; name: string };
 export type Shipment = {
   _id: string;
-  customer: string;
+  customer?: string;
+  sku?: string;
+  quantity?: number;
+  transfer?: boolean;
+  receivedAt?: string;
   driver?: string;
   status: string;
   position: number;

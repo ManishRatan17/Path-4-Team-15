@@ -24,12 +24,39 @@ export default function Tracking({
     <article>
       <div className="row">
         <h2>Bengaluru → {stops.at(-1)}</h2>
-        <strong className="badge">{status}</strong>
+        <strong className="badge">
+          {item.receivedAt ? 'Received' : status}
+        </strong>
       </div>
       <code>{item._id}</code>
+      {item.sku && (
+        <b>
+          {item.transfer ? 'Warehouse transfer' : 'Customer order'} / {item.sku}{' '}
+          / {item.quantity} reams
+        </b>
+      )}
+      {item.transfer && status === 'Delivered' && !item.receivedAt && (
+        <div className="advice">
+          <p>
+            Awaiting receipt at {stops.at(-1)}. Confirm only after counting the
+            delivery.
+          </p>
+          {actor.role === 'admin' && (
+            <button
+              disabled={busy}
+              onClick={() => update({ action: 'receive' })}
+            >
+              Confirm warehouse receipt
+            </button>
+          )}
+        </div>
+      )}
       {options && (
         <p>
-          {options.people.find((p) => p._id === item.customer)?.name} ·{' '}
+          {item.transfer
+            ? stops.at(-1) + ' warehouse'
+            : options.people.find((p) => p._id === item.customer)?.name}{' '}
+          ·{' '}
           {options.people.find((p) => p._id === item.driver)?.name ??
             'Unassigned'}
         </p>
@@ -46,7 +73,11 @@ export default function Tracking({
         <div>
           <small>{status === 'Delivered' ? 'Delivered at' : 'ETA'}</small>
           {time(
-            status === 'Delivered' ? history[history.length - 1].at : item.eta,
+            status === 'Delivered'
+              ? history[
+                  item.receivedAt ? history.length - 2 : history.length - 1
+                ].at
+              : item.eta,
           )}
         </div>
       </section>

@@ -9,8 +9,12 @@ import {
   type Shipment,
   type Options,
 } from './services';
+import { lazy, Suspense } from 'react';
+import './pages/inventory.css';
+import type { Row } from './pages/Inventory';
 import Tracking from './pages/Tracking';
 
+const Inventory = lazy(() => import('./pages/Inventory'));
 function Brand() {
   return (
     <strong className="brand">
@@ -87,6 +91,16 @@ function Dashboard({ actor }: { actor: Actor }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, select] = useState('');
+  const [inventory, setInventory] = useState(
+    location.hash === '#inventory' && admin,
+  );
+  const [sku, setSku] = useState('');
+  const stock = useQuery({
+    queryKey: ['inventory'],
+    queryFn: () => api<Row[]>('/inventory'),
+    enabled: admin,
+    refetchInterval: live ? 60000 : 5000,
+  });
   const list = useQuery({
     queryKey: ['shipments'],
     queryFn: () => api<Shipment[]>('/shipments'),
@@ -98,12 +112,22 @@ function Dashboard({ actor }: { actor: Actor }) {
     enabled: admin,
   });
   useEffect(() => {
-    window.history.replaceState(null, '', '/' + actor.role);
+    window.history.replaceState(
+      null,
+      '',
+      '/' + actor.role + (inventory ? '#inventory' : ''),
+    );
+  }, [inventory, actor.role]);
+  useEffect(() => {
     const socket = createSocketClient();
     socket.auth = { token: sessionStorage.getItem('token') };
     const refresh = () => cache.invalidateQueries({ queryKey: ['shipments'] });
+    const refreshStock = () =>
+      cache.invalidateQueries({ queryKey: ['inventory'] });
+    socket.on('inventory:changed', refreshStock);
     socket.on('connect', () => {
       setLive(true);
+      refreshStock();
       refresh();
     });
     socket.on('shipments:changed', refresh);
@@ -128,6 +152,7 @@ function Dashboard({ actor }: { actor: Actor }) {
       ),
     onSuccess: (item) => {
       select(item._id);
+      setSku('');
       setOpen(false);
       setSearch('');
     },
@@ -157,126 +182,199 @@ function Dashboard({ actor }: { actor: Actor }) {
         <small>
           {actor.role === 'delivery' ? 'Delivery person' : actor.role} portal
         </small>
-        <div className="row">
-          <h1>
-            {admin
-              ? 'All shipments'
-              : actor.role === 'delivery'
-                ? 'Assigned shipments'
-                : 'My shipments'}
-          </h1>
-          {admin && (
+        {admin && (
+          <div className="tabs">
             <button
-              disabled={!options}
-              onClick={() => {
-                setOpen(!open);
-                save.reset();
-              }}
+              aria-pressed={!inventory}
+              onClick={() => setInventory(false)}
             >
-              {open ? (
-                'Cancel'
-              ) : (
-                <>
-                  <Plus size={17} />
-                  New shipment
-                </>
-              )}
+              Shipments
             </button>
-          )}
-        </div>
-        {open && options && (
-          <form
-            className="create"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              save.mutate({
-                body: {
-                  ...Object.fromEntries(data),
-                  eta: new Date(String(data.get('eta'))).toISOString(),
-                },
-              });
-            }}
-          >
-            <label>
-              From
-              <input readOnly value="Bengaluru · Mill & warehouse" />
-            </label>
-            <label>
-              Destination
-              <select name="destination">
-                {Object.keys(options.routes).map((city) => (
-                  <option key={city} value={city}>
-                    {city === 'Mumbai' ? city : 'Sriperumbudur (Chennai)'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Customer
-              <select required name="customer">
-                {options.people
-                  .filter((p) => p.role === 'customer')
-                  .map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              ETA (local time)
-              <input required name="eta" type="datetime-local" />
-            </label>
-            <button disabled={save.isPending}>Create shipment</button>
-          </form>
+            <button aria-pressed={inventory} onClick={() => setInventory(true)}>
+              Inventory
+            </button>
+          </div>
         )}
-        {(error || list.error || save.error) && (
-          <p role="alert">{(error || list.error || save.error)?.message}</p>
-        )}
-        <div className="grid">
-          <aside>
-            <input
-              placeholder="Search tracking ID or destination"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {rows.map((s) => (
-              <button
-                key={s._id}
-                className={current === s ? 'active' : ''}
-                onClick={() => {
-                  select(s._id);
-                  save.reset();
+        {inventory ? (
+          <>
+            {stock.error && <p role="alert">{stock.error.message}</p>}
+            {stock.data ? (
+              <Suspense fallback="Loading inventory...">
+                <Inventory
+                  rows={stock.data}
+                  track={(id) => {
+                    select(id);
+                    setSearch('');
+                    setOpen(false);
+                    save.reset();
+                    setInventory(false);
+                  }}
+                />
+              </Suspense>
+            ) : (
+              'Loading inventory...'
+            )}
+          </>
+        ) : (
+          <>
+            <div className="row">
+              <h1>
+                {admin
+                  ? 'All shipments'
+                  : actor.role === 'delivery'
+                    ? 'Assigned shipments'
+                    : 'My shipments'}
+              </h1>
+              {admin && (
+                <button
+                  disabled={!options}
+                  onClick={() => {
+                    setOpen(!open);
+                    save.reset();
+                  }}
+                >
+                  {open ? (
+                    'Cancel'
+                  ) : (
+                    <>
+                      <Plus size={17} />
+                      New shipment
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            {open && options && (
+              <form
+                className="create"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  save.mutate({
+                    body: {
+                      destination: data.get('destination'),
+                      customer: data.get('customer'),
+                      cargo: sku
+                        ? {
+                            requestId: crypto.randomUUID(),
+                            sku,
+                            quantity: Number(data.get('reams')),
+                          }
+                        : undefined,
+                      eta: new Date(String(data.get('eta'))).toISOString(),
+                    },
+                  });
                 }}
               >
-                <b>
-                  <Truck size={17} /> Bengaluru → {s.stops.at(-1)}
-                </b>
-                <code>{s._id}</code>
-                <span>{s.status}</span>
-              </button>
-            ))}
-          </aside>
-          {current ? (
-            <Tracking
-              key={current._id}
-              item={current}
-              actor={actor}
-              options={options}
-              busy={save.isPending}
-              update={(body) => save.mutate({ id: current._id, body })}
-            />
-          ) : (
-            <article>
-              {list.isPending
-                ? 'Loading shipments…'
-                : search
-                  ? 'No matching shipments.'
-                  : 'No shipments yet.'}
-            </article>
-          )}
-        </div>
+                <label>
+                  From
+                  <input readOnly value="Bengaluru · Mill & warehouse" />
+                </label>
+                <label>
+                  Destination
+                  <select name="destination">
+                    {Object.keys(options.routes).map((city) => (
+                      <option key={city} value={city}>
+                        {city === 'Mumbai' ? city : 'Sriperumbudur (Chennai)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Customer
+                  <select required name="customer">
+                    {options.people
+                      .filter((p) => p.role === 'customer')
+                      .map((p) => (
+                        <option key={p._id} value={p._id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  ETA (local time)
+                  <input required name="eta" type="datetime-local" />
+                </label>
+                <label>
+                  Paper
+                  <select value={sku} onChange={(e) => setSku(e.target.value)}>
+                    <option value="">Tracking only</option>
+                    {stock.data
+                      ?.filter((r) => r.site === 'Bengaluru')
+                      .map((r) => (
+                        <option key={r.sku} value={r.sku}>
+                          {r.size} / {r.gsm} GSM ({r.available} free)
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {sku && (
+                  <label>
+                    Reams
+                    <input
+                      type="number"
+                      name="reams"
+                      min="1"
+                      max="1000000"
+                      required
+                    />
+                  </label>
+                )}
+                <button disabled={save.isPending}>Create shipment</button>
+              </form>
+            )}
+            {(error || list.error || save.error) && (
+              <p role="alert">{(error || list.error || save.error)?.message}</p>
+            )}
+            <div className="grid">
+              <aside>
+                <input
+                  placeholder="Search tracking ID or destination"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {rows.map((s) => (
+                  <button
+                    key={s._id}
+                    className={current === s ? 'active' : ''}
+                    onClick={() => {
+                      select(s._id);
+                      save.reset();
+                    }}
+                  >
+                    <b>
+                      <Truck size={17} /> Bengaluru → {s.stops.at(-1)}
+                    </b>
+                    <code>{s._id}</code>
+                    <span>
+                      {s.transfer ? 'Transfer / ' : ''}
+                      {s.receivedAt ? 'Received' : s.status}
+                    </span>
+                  </button>
+                ))}
+              </aside>
+              {current ? (
+                <Tracking
+                  key={current._id}
+                  item={current}
+                  actor={actor}
+                  options={options}
+                  busy={save.isPending}
+                  update={(body) => save.mutate({ id: current._id, body })}
+                />
+              ) : (
+                <article>
+                  {list.isPending
+                    ? 'Loading shipments…'
+                    : search
+                      ? 'No matching shipments.'
+                      : 'No shipments yet.'}
+                </article>
+              )}
+            </div>
+          </>
+        )}
       </main>
     </>
   );

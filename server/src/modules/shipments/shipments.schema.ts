@@ -24,6 +24,14 @@ export const create = z
   .object({
     destination: z.enum(['Mumbai', 'Sriperumbudur']),
     customer: id,
+    cargo: z
+      .object({
+        requestId: z.string().uuid(),
+        sku: z.string().max(30),
+        quantity: z.number().int().positive().max(1000000),
+      })
+      .strict()
+      .optional(),
     eta: z
       .string()
       .datetime()
@@ -35,4 +43,5 @@ export const change = z.discriminatedUnion('action', [
   z.object({ action: z.literal('dispatch') }).strict(),
   z.object({ action: z.literal('reach'), city: z.string() }).strict(),
   z.object({ action: z.literal('deliver') }).strict(),
+  z.object({ action: z.literal('receive') }).strict(),
 ]);
