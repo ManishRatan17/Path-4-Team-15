@@ -16,12 +16,14 @@ import { latLngBounds } from 'leaflet';
 import { truck, source, destination } from './mapIcons';
 import { Truck, Warehouse, MapPin } from 'lucide-react';
 import { type Shipment } from '../services';
+import { Button, Skeleton } from '@/components';
 import 'leaflet/dist/leaflet.css';
 import './map.css';
 
 type Point = [number, number];
 type Picker = { center: Point; point?: Point; select: (point: Point) => void };
 type Route = { id: string; shipment?: Shipment; cities?: Shipment['cities'] };
+
 export function Base() {
   const map = useMap();
   const [offline, setOffline] = useState(false);
@@ -44,6 +46,7 @@ export function Base() {
     </>
   );
 }
+
 function Pin({ center, point, select }: Picker) {
   useMapEvents({ click: ({ latlng }) => select([latlng.lat, latlng.lng]) });
   return (
@@ -54,18 +57,27 @@ function Pin({ center, point, select }: Picker) {
     />
   );
 }
+
 function RouteView({ id, shipment, cities }: Route) {
   const route = useRoad(
     id,
     !!shipment && !shipment.cod?.routeState,
     shipment?.routeVersion,
   );
-  if (!route.data)
+
+  if (!route.data) {
     return route.error ? (
-      <button onClick={() => route.refetch()}>Retry map</button>
+      <Button size="sm" variant="outline" onClick={() => route.refetch()}>
+        Retry map
+      </Button>
     ) : (
-      <p>Loading route…</p>
+      <div className="space-y-2 py-2">
+        <Skeleton className="h-60 w-full rounded-xl" />
+        <p className="text-xs text-muted-foreground">Loading route…</p>
+      </div>
     );
+  }
+
   const { points, metres, checkpoints } = route.data;
   const stops = checkpoints ?? points;
   const intermediate = (shipment?.cities ?? cities)?.slice(1, -1);
@@ -75,8 +87,9 @@ function RouteView({ id, shipment, cities }: Route) {
   const current: Point = gps
     ? [gps.lat, gps.lng]
     : (stops[shipment?.position ?? 0] ?? stops[0]);
+
   return (
-    <>
+    <div className="space-y-2">
       <MapContainer
         key={shipment?.routeVersion}
         className="road-map"
@@ -86,10 +99,16 @@ function RouteView({ id, shipment, cities }: Route) {
       >
         <Base />
         {points.length > 0 && (
-          <Polyline
-            positions={points}
-            pathOptions={{ color: '#135eac', weight: 5, opacity: 0.85 }}
-          />
+          <>
+            <Polyline
+              positions={points}
+              pathOptions={{ color: '#0B1F3A', weight: 7, opacity: 0.25 }}
+            />
+            <Polyline
+              positions={points}
+              pathOptions={{ color: '#2563EB', weight: 4.5, opacity: 0.9 }}
+            />
+          </>
         )}
         {intermediate?.map((c, i) => (
           <CircleMarker
@@ -100,7 +119,7 @@ function RouteView({ id, shipment, cities }: Route) {
               className: 'road-checkpoint',
               color: 'white',
               weight: 2,
-              fillColor: c.reachedAt ? '#087b68' : '#27558c',
+              fillColor: c.reachedAt ? '#10B981' : '#1D3E6D',
               fillOpacity: 1,
             }}
           >
@@ -135,15 +154,27 @@ function RouteView({ id, shipment, cities }: Route) {
           </Popup>
         </Marker>
       </MapContainer>
-      <div className="row road-caption">
-        <span className="route-key">
-          <Warehouse size={15} /> Warehouse <Truck size={15} /> Truck{' '}
-          <MapPin size={15} /> Destination
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="inline-flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1">
+            <Warehouse className="h-3.5 w-3.5 text-emerald-600" /> Warehouse
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Truck className="h-3.5 w-3.5 text-amber-500" /> Truck
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <MapPin className="h-3.5 w-3.5 text-red-600" /> Destination
+          </span>
         </span>
         {metres ? (
-          <span>OSRM · {(metres / 1000).toFixed(1)} km</span>
+          <span className="font-mono">
+            OSRM · {(metres / 1000).toFixed(1)} km
+          </span>
         ) : (
-          <button onClick={() => route.refetch()}>Retry road route</button>
+          <Button size="sm" variant="outline" onClick={() => route.refetch()}>
+            Retry road route
+          </Button>
         )}
         <span>
           {checkpoint
@@ -157,9 +188,10 @@ function RouteView({ id, shipment, cities }: Route) {
                 : 'At warehouse'}
         </span>
       </div>
-    </>
+    </div>
   );
 }
+
 export default function MapView(props: Picker | Route) {
   if ('id' in props) return <RouteView key={props.id} {...props} />;
   return (

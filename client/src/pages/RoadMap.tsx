@@ -1,10 +1,15 @@
 ﻿import { lazy, Suspense } from 'react';
+import { Navigation, Radio } from 'lucide-react';
 import type { Shipment } from '../services';
+import { Badge, Skeleton } from '@/components';
+
 const MapView = lazy(() => import('./MapView'));
 type Point = [number, number];
+
 function distance(m: number) {
   return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
 }
+
 function Journey({
   value: e,
   preview,
@@ -21,35 +26,45 @@ function Journey({
       minute: '2-digit',
       second: '2-digit',
     });
+
   return (
-    <div className="journey" data-covered={e.coveredMetres}>
-      <dl>
+    <div
+      className="journey rounded-xl border border-border/70 bg-muted/35 p-3.5 space-y-2.5"
+      data-covered={e.coveredMetres}
+    >
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {Object.entries({
           'Total distance': distance(e.totalMetres),
           Covered: distance(e.coveredMetres),
           Remaining: distance(e.remainingMetres),
           'Current speed':
-            (e.mode === 'default' || e.mode === 'route') && e.coveredMetres > 0
+            (e.mode === 'default' || e.mode === 'route') &&
+            e.coveredMetres > 0
               ? 'Measuring…'
               : e.currentKph.toFixed(1) + ' km/h',
         }).map(([key, value]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{value}</dd>
+          <div key={key} className="rounded-lg bg-card p-2.5 border border-border/60">
+            <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {key}
+            </dt>
+            <dd className="mt-0.5 font-display text-sm font-bold text-foreground tabular-nums">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
+
       {e.multiplier && (
-        <div className="row">
-          <strong>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <Badge variant={e.paused ? 'warning' : done ? 'success' : 'info'}>
             {e.multiplier}× ·{' '}
             {e.paused
               ? 'Simulation paused'
               : done
                 ? 'Route complete'
                 : 'Simulation running'}
-          </strong>
-          <span>
+          </Badge>
+          <span className="text-muted-foreground">
             Demo finish ·{' '}
             {e.paused
               ? 'Paused'
@@ -59,9 +74,15 @@ function Journey({
           </span>
         </div>
       )}
-      {preview && <strong>Estimated arrival · {time(e.arrival)}</strong>}
+
+      {preview && (
+        <strong className="block text-xs font-bold text-foreground">
+          Estimated arrival · {time(e.arrival)}
+        </strong>
+      )}
+
       {!done && (
-        <small>
+        <small className="block text-[11px] leading-relaxed text-muted-foreground">
           {e.mode === 'stopped'
             ? 'Stopped. Assumes travel resumes at '
             : e.mode === 'default'
@@ -84,6 +105,7 @@ function Journey({
     </div>
   );
 }
+
 export function RoadMap({
   id,
   state,
@@ -98,22 +120,26 @@ export function RoadMap({
   estimate?: Shipment['estimate'];
 }) {
   return (
-    <div className="road-panel">
-      <div className="row">
-        <b>
+    <div className="road-panel rounded-2xl border border-border/80 bg-card/80 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <b className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-foreground">
+          <Radio className="h-3.5 w-3.5 text-emerald-500" />
           {shipment && !shipment.cod?.routeState
             ? 'Checkpoint map'
             : 'Simulated GPS'}
         </b>
-        <small>{shipment?.status ?? 'Order Placed'}</small>
+        <Badge variant="secondary">{shipment?.status ?? 'Order Placed'}</Badge>
       </div>
       {estimate && <Journey value={estimate} preview={!shipment} />}
       {state === 'ready' ? (
-        <Suspense fallback={<p>Loading map…</p>}>
+        <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
           <MapView id={id} cities={cities} shipment={shipment} />
         </Suspense>
       ) : (
-        <p role="status">
+        <p
+          role="status"
+          className="rounded-xl border border-border bg-muted/40 px-4 py-6 text-center text-xs text-muted-foreground"
+        >
           {state === 'retry'
             ? 'OSRM route unavailable. Retrying automatically.'
             : 'Finding a driving route with OSRM…'}
@@ -122,6 +148,7 @@ export function RoadMap({
     </div>
   );
 }
+
 export function DropPoint({
   center,
   point,
@@ -132,14 +159,17 @@ export function DropPoint({
   select: (point: Point) => void;
 }) {
   return (
-    <div className="road-panel">
-      <b>Delivery point</b>
-      <p>
+    <div className="road-panel rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+      <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+        <Navigation className="h-3.5 w-3.5 text-signal" />
+        <b>Delivery point</b>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
         {point
           ? 'Pin selected. Tap to adjust.'
           : 'Using the PIN area centre. Tap the map to refine.'}
       </p>
-      <Suspense fallback={<p>Loading map…</p>}>
+      <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>
         <MapView center={center} point={point} select={select} />
       </Suspense>
     </div>
