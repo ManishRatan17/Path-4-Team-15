@@ -2,7 +2,7 @@ import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapContainer, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
 import { latLngBounds, type Marker as LeafletMarker } from 'leaflet';
-import { Scan } from 'lucide-react';
+import { Clock, Navigation, Scan, Truck, User } from 'lucide-react';
 import { api, type FleetTruck } from '../services';
 import { SimulationControls } from './SimulationControls';
 import { Base } from './MapView';
@@ -17,6 +17,8 @@ import {
   type Point,
 } from './fleetNavigation';
 import { ZoomListener, Road } from './FleetLayers';
+import { Badge, Button, Card, CardSkeleton, StatusPill } from '@/components';
+import { cn } from '@/lib/utils';
 import './fleet.css';
 
 const india: Point = [22.5, 79];
@@ -30,6 +32,7 @@ const time = (value?: string) =>
         second: '2-digit',
       })
     : 'Unavailable';
+
 function signal(s: FleetTruck, now: number) {
   if (s.source === 'checkpoint') return 'Manual checkpoint';
   if (s.gps?.progress === 100) return 'Awaiting confirmation';
@@ -39,6 +42,7 @@ function signal(s: FleetTruck, now: number) {
     return 'Stale GPS';
   return s.gps ? 'Tracking' : 'Awaiting GPS';
 }
+
 function source(s: FleetTruck) {
   return s.source === 'simulated'
     ? 'Simulated GPS'
@@ -46,6 +50,7 @@ function source(s: FleetTruck) {
       ? 'Device GPS'
       : 'Manual checkpoint';
 }
+
 function roadsStops(s: FleetTruck, points?: Point[]) {
   if (!points?.length) return;
   return [
@@ -59,6 +64,7 @@ function roadsStops(s: FleetTruck, points?: Point[]) {
     },
   ];
 }
+
 function Vehicle({
   point,
   points,
@@ -111,7 +117,11 @@ function Bounds({
       if (roads[i]?.length) bounds.extend(latLngBounds(roads[i]!));
     });
     if (bounds.isValid())
-      map.fitBounds(bounds, { padding: [50, 60], maxZoom: 13, animate: false });
+      map.fitBounds(bounds, {
+        padding: [50, 60],
+        maxZoom: 13,
+        animate: false,
+      });
     else
       map.fitBounds(
         [
@@ -123,6 +133,7 @@ function Bounds({
   }, [map, items, roads, reset]);
   return null;
 }
+
 export default function Fleet({
   live,
   track,
@@ -135,7 +146,6 @@ export default function Fleet({
     queryKey: ['shipments', 'fleet'],
     queryFn: async () => {
       const snapshot = await api<FleetTruck[]>('/shipments/fleet');
-      // An in-flight snapshot must not roll back a newer socket fix.
       const current = new Map(
         cache
           .getQueryData<FleetTruck[]>(['shipments', 'fleet'])
@@ -155,21 +165,25 @@ export default function Fleet({
     },
     refetchInterval: live ? false : 5000,
   });
+
   const [selected, select] = useState('');
   const [reset, fit] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const chart = useRef<HTMLDivElement>(null);
   const markers = useRef(new Map<string, LeafletMarker>());
+
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 2000);
     return () => clearInterval(timer);
   }, []);
+
   const items = fleet.data ?? [];
   const [zoom, setZoom] = useState(4);
   const shifts = offsets(zoom, items);
   const active = items.find((s) => tripKey(s) === selected);
   const roadKey = (s: FleetTruck) =>
     s.orderId ? 'order/' + s.orderId : 'manual/' + s.destination;
+
   const requests = [
     ...new Map(
       items.filter((s) => s.routeReady).map((s) => [roadKey(s), s]),
@@ -182,24 +196,35 @@ export default function Fleet({
         q.state.data?.points.length ? false : 60000,
     })),
   });
+
   const byKey = new Map(requests.map((s, i) => [roadKey(s), results[i]]));
   const roads = items.map((s) => byKey.get(roadKey(s))?.data?.points);
   const keys = items.map(tripKey).sort();
   const color = (s: FleetTruck) =>
     colors[keys.indexOf(tripKey(s))] ??
-    `hsl(${(keys.indexOf(tripKey(s)) * 137.5) % 360},34%,43%)`;
+    `hsl(${(keys.indexOf(tripKey(s)) * 137.5) % 360},55%,48%)`;
   const stale = items.filter((s) => signal(s, now) === 'Stale GPS').length;
+
   function show(s: FleetTruck) {
     const marker = markers.current.get(tripKey(s));
     if (!marker) return track(s._id);
     chart.current?.scrollIntoView({ block: 'nearest' });
     marker.openPopup();
   }
+
   return (
-    <div className="fleet">
-      <div className="row">
-        <h1>Live fleet</h1>
-        <button
+    <div className="fleet space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Live fleet
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Click any vehicle to inspect telemetry, route polyline, and stops.
+          </p>
+        </div>
+        <Button
+          variant="outline"
           className="fleet-fit"
           onClick={() => {
             markers.current.get(selected)?.closePopup();
@@ -207,70 +232,29 @@ export default function Fleet({
             fit((n) => n + 1);
           }}
         >
-          <Scan size={17} />
+          <Scan className="h-4 w-4" />
           Fit all trucks
-        </button>
+        </Button>
       </div>
+
       <SimulationControls live={live} />
+
       {fleet.error && (
-        <p role="alert">
-          {fleet.error.message}{' '}
-          <button onClick={() => fleet.refetch()}>Retry</button>
+        <p
+          role="alert"
+          className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+        >
+          <span>{fleet.error.message}</span>
+          <Button size="sm" variant="outline" onClick={() => fleet.refetch()}>
+            Retry
+          </Button>
         </p>
       )}
-      <div className="fleet-layout">
-        <div className="fleet-panel">
-          <div className="row">
-            <h2>On the road</h2>
-            <b className="badge">{items.length} active</b>
-          </div>
-          {stale > 0 && (
-            <p className="warning">
-              {stale} stale GPS {stale === 1 ? 'signal' : 'signals'}
-            </p>
-          )}
-          {fleet.isPending ? (
-            <p>Loading positions…</p>
-          ) : (
-            !items.length &&
-            !fleet.error && (
-              <p>No active shipments. Trucks appear here after dispatch.</p>
-            )
-          )}
-          {items.map((s) => (
-            <button
-              className="fleet-card"
-              key={tripKey(s)}
-              aria-pressed={selected === tripKey(s)}
-              onClick={() => show(s)}
-            >
-              <b>
-                <i className="route-chip" style={{ background: color(s) }} />
-                {s.origin} → {s.destination}
-              </b>
-              <code>{tripKey(s)}</code>
-              {(!s.routeReady ||
-                byKey.get(roadKey(s))?.isError ||
-                byKey.get(roadKey(s))?.data?.points.length === 0) && (
-                <span className="late">Route unavailable</span>
-              )}
-              {s.tripId && (
-                <span>Shared trip · {s.members?.length} active orders</span>
-              )}
-              <span>
-                {s.driverName} · {s.status}
-              </span>
-              <strong className={signal(s, now) === 'Stale GPS' ? 'late' : ''}>
-                {!position(s)
-                  ? 'Location unavailable'
-                  : signal(s, now) === 'Tracking'
-                    ? source(s)
-                    : signal(s, now)}
-              </strong>
-            </button>
-          ))}
-        </div>
-        <div className="fleet-chart" ref={chart}>
+
+      {/* Full-Width Map + Floating Truck List Panel */}
+      <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-card shadow-card">
+        {/* Map Canvas */}
+        <div className="fleet-chart relative" ref={chart}>
           <MapContainer
             className="road-map fleet-map"
             center={india}
@@ -341,7 +325,7 @@ export default function Fleet({
                       ? 'Arrived'
                       : time(s.estimate?.arrival ?? s.eta)}
                   </Tooltip>
-                  <Popup maxWidth={245} minWidth={195} keepInView>
+                  <Popup maxWidth={255} minWidth={205} keepInView>
                     <div className="fleet-info" data-step={s.gps?.step ?? 0}>
                       <b>
                         {s.origin} → {s.destination}
@@ -393,8 +377,8 @@ export default function Fleet({
                         <div style={{ maxHeight: 90, overflowY: 'auto' }}>
                           {s.itinerary
                             .filter((t) => !t.done)
-                            .map((t, i) => (
-                              <div key={i}>
+                            .map((t, idx) => (
+                              <div key={idx}>
                                 {t.kind === 'drop'
                                   ? 'Deliver'
                                   : t.kind === 'pickup'
@@ -421,10 +405,151 @@ export default function Fleet({
               );
             })}
           </MapContainer>
-          <div className="fleet-key">
-            <span>GPS position</span>
-            <span>Manual checkpoint</span>
-            <span>Stale GPS</span>
+
+          {/* Floating Glassmorphic Truck List Panel on Desktop / Stacked Below on Mobile */}
+          <Card className="fleet-panel lg:absolute lg:left-4 lg:top-4 lg:bottom-12 lg:z-[400] lg:w-80 lg:bg-card/92 lg:backdrop-blur-md lg:shadow-elevated flex flex-col border-t lg:border rounded-none lg:rounded-xl">
+            <div className="flex items-center justify-between border-b border-border/70 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Truck className="h-4 w-4 text-signal" />
+                <h2 className="font-display text-sm font-bold">On the road</h2>
+              </div>
+              <Badge variant="info">{items.length} active</Badge>
+            </div>
+
+            {stale > 0 && (
+              <p className="mx-3 mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                {stale} stale GPS {stale === 1 ? 'signal' : 'signals'}
+              </p>
+            )}
+
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3 max-h-[340px] lg:max-h-none">
+              {fleet.isPending ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Loading positions…
+                  </p>
+                  <CardSkeleton lines={2} />
+                </div>
+              ) : (
+                !items.length &&
+                !fleet.error && (
+                  <p className="py-6 text-center text-xs text-muted-foreground">
+                    No active shipments. Trucks appear here after dispatch.
+                  </p>
+                )
+              )}
+
+              {items.map((s) => {
+                const isSelected = selected === tripKey(s);
+                const sig = signal(s, now);
+                const pct = Math.round(s.gps?.progress ?? s.progress ?? 0);
+                const routeUnavailable =
+                  !s.routeReady ||
+                  byKey.get(roadKey(s))?.isError ||
+                  byKey.get(roadKey(s))?.data?.points.length === 0;
+                return (
+                  <button
+                    key={tripKey(s)}
+                    type="button"
+                    className={cn(
+                      'fleet-card w-full rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring space-y-2',
+                      isSelected
+                        ? 'border-signal bg-amber-50/80 shadow-sm dark:bg-amber-950/40'
+                        : 'border-border/80 bg-background/70 hover:bg-muted/70',
+                    )}
+                    aria-pressed={isSelected}
+                    onClick={() => show(s)}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <b className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                        <i
+                          className="route-chip"
+                          style={{ background: color(s) }}
+                        />
+                        <span>
+                          {s.origin} → {s.destination}
+                        </span>
+                      </b>
+                      <span className="font-mono text-[11px] font-bold text-foreground tabular-nums">
+                        {pct}%
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(5, pct)}%`,
+                          backgroundColor: color(s),
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <User className="h-3 w-3" />
+                        {s.driverName}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {s.gps?.progress === 100
+                          ? 'Arrived'
+                          : time(s.estimate?.arrival ?? s.eta)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <code className="truncate font-mono text-[10px] text-muted-foreground">
+                        {tripKey(s)}
+                      </code>
+                      <StatusPill
+                        status={
+                          !position(s)
+                            ? 'Location unavailable'
+                            : sig === 'Tracking'
+                              ? source(s)
+                              : sig
+                        }
+                        pulse={sig === 'Tracking'}
+                      />
+                    </div>
+
+                    {s.tripId && (
+                      <div className="text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                        Shared trip · {s.members?.length} active orders
+                      </div>
+                    )}
+                    {routeUnavailable && (
+                      <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                        Route unavailable
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Bottom Map Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
+                GPS position
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-slate-500" />
+                Manual checkpoint
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
+                Stale GPS
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px]">
+              <Navigation className="h-3 w-3 text-signal" />
+              Markers rotate toward route bearing
+            </span>
           </div>
         </div>
       </div>

@@ -7,17 +7,16 @@ export const tripKey = (s: FleetTruck) => s.tripId || s._id;
 export const position = (s: FleetTruck): Point | undefined =>
   s.gps ? [s.gps.lat, s.gps.lng] : s.checkpoint;
 export const colors = [
-  '#386fa4',
-  '#288578',
-  '#98597e',
-  '#ad7032',
-  '#6a65a2',
-  '#638043',
-  '#ae5551',
-  '#437e91',
+  '#2563EB',
+  '#10B981',
+  '#F59E0B',
+  '#8B5CF6',
+  '#EC4899',
+  '#0891B2',
+  '#EA580C',
+  '#4F46E5',
 ];
 
-// Project onto the closest nonzero segment in local east/north coordinates.
 function bearing([lat, lng]: Point, points?: Point[]) {
   const scale = Math.cos((lat * Math.PI) / 180);
   let best = Infinity,
@@ -41,7 +40,6 @@ function bearing([lat, lng]: Point, points?: Point[]) {
   return heading;
 }
 
-// Keep the true Leaflet position and offset only the icon for nearby vehicles.
 export function offsets(zoom: number, items: FleetTruck[]) {
   const used = new Array<Point>(),
     result = new Map<string, Point>();
@@ -83,11 +81,11 @@ export function useArrow(
     () =>
       divIcon({
         className: 'truck navigation ' + kind,
-        iconSize: [30, 30],
-        iconAnchor: [15 - x, 15 - y],
-        popupAnchor: [x, y - 14],
-        tooltipAnchor: [x, y - 15],
-        html: `<svg viewBox="0 0 32 32" aria-hidden="true" style="transform:rotate(${angle}deg);color:${color}"><path d="M16 2 28 28 16 22 4 28Z" stroke="white" stroke-linejoin="round" stroke-width="2.5" fill="currentColor"/></svg>`,
+        iconSize: [34, 34],
+        iconAnchor: [17 - x, 17 - y],
+        popupAnchor: [x, y - 16],
+        tooltipAnchor: [x, y - 17],
+        html: `<svg viewBox="0 0 32 32" aria-hidden="true" style="transform:rotate(${angle}deg);color:${color};transition:transform 0.45s ease-out"><path d="M16 2 28 28 16 22 4 28Z" stroke="white" stroke-linejoin="round" stroke-width="2.5" fill="currentColor"/></svg>`,
       }),
     [angle, color, kind, x, y],
   );

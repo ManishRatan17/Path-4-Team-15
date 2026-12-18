@@ -1,15 +1,37 @@
 ﻿import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  BarChart,
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CalendarClock,
+  Layers,
+  PackagePlus,
+  TrendingDown,
+} from 'lucide-react';
+import {
   Bar,
+  BarChart,
+  CartesianGrid,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
 } from 'recharts';
 import { api, type Shipment } from '../services';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Select,
+  StatusPill,
+} from '@/components';
+import { cn } from '@/lib/utils';
 
 export type Row = {
   site: string;
@@ -50,10 +72,11 @@ export type Row = {
     simulated?: boolean;
   }[];
 };
+
 const place = (site: string) =>
   site === 'Sriperumbudur' ? 'Chennai · Sriperumbudur' : site;
-const alert = (r: Row) => ['Critical', 'Low stock'].includes(r.risk);
-const key = (r: Row) => r.site + r.sku;
+const isAlert = (r: Row) => ['Critical', 'Low stock'].includes(r.risk);
+const rowKey = (r: Row) => r.site + r.sku;
 const format = (date: string) =>
   new Date(date).toLocaleDateString('en-IN', {
     day: 'numeric',
@@ -61,6 +84,7 @@ const format = (date: string) =>
     year: 'numeric',
     timeZone: 'Asia/Kolkata',
   });
+
 function WarehouseSettings({ row }: { row: Row }) {
   const cache = useQueryClient();
   const save = useMutation({
@@ -69,18 +93,20 @@ function WarehouseSettings({ row }: { row: Row }) {
     onSuccess: () => cache.invalidateQueries({ queryKey: ['inventory'] }),
   });
   return (
-    <details>
-      <summary>Warehouse settings</summary>
+    <details className="rounded-xl border border-border/80 bg-muted/30 px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold text-foreground">
+        Warehouse settings
+      </summary>
       <form
-        className="movement"
+        className="mt-3 flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate(Number(new FormData(e.currentTarget).get('lead')));
         }}
       >
-        <label>
-          {place(row.site)} lead time for all products (days)
-          <input
+        <label className="flex-1 min-w-[200px] space-y-1.5 text-xs font-semibold text-muted-foreground">
+          <span>{place(row.site)} lead time for all products (days)</span>
+          <Input
             type="number"
             min="1"
             max="90"
@@ -89,12 +115,19 @@ function WarehouseSettings({ row }: { row: Row }) {
             name="lead"
           />
         </label>
-        <button disabled={save.isPending}>Save lead time</button>
-        {save.error && <p role="alert">{save.error.message}</p>}
+        <Button type="submit" variant="outline" disabled={save.isPending}>
+          Save lead time
+        </Button>
+        {save.error && (
+          <p role="alert" className="w-full text-xs text-destructive">
+            {save.error.message}
+          </p>
+        )}
       </form>
     </details>
   );
 }
+
 function Price({ row }: { row: Row }) {
   const cache = useQueryClient();
   const mutation = useMutation({
@@ -104,15 +137,15 @@ function Price({ row }: { row: Row }) {
   });
   return (
     <form
-      className="movement"
+      className="flex flex-wrap items-end gap-3 rounded-xl border border-border/80 bg-muted/30 p-4"
       onSubmit={(e) => {
         e.preventDefault();
         mutation.mutate(Number(new FormData(e.currentTarget).get('price')));
       }}
     >
-      <label>
-        Shop price per ream (INR)
-        <input
+      <label className="flex-1 min-w-[180px] space-y-1.5 text-xs font-semibold text-muted-foreground">
+        <span>Shop price per ream (INR)</span>
+        <Input
           name="price"
           type="number"
           required
@@ -121,11 +154,18 @@ function Price({ row }: { row: Row }) {
           defaultValue={row.price}
         />
       </label>
-      <button disabled={mutation.isPending}>Save price</button>
-      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+      <Button type="submit" variant="outline" disabled={mutation.isPending}>
+        Save price
+      </Button>
+      {mutation.error && (
+        <p role="alert" className="w-full text-xs text-destructive">
+          {mutation.error.message}
+        </p>
+      )}
     </form>
   );
 }
+
 export default function Inventory({
   rows,
   track,
@@ -144,25 +184,44 @@ export default function Inventory({
     },
     onSettled: () => cache.invalidateQueries({ queryKey: ['inventory'] }),
   });
+
   const visible = rows
     .filter((r) => !filter || filter === r.site)
     .sort(
       (a, b) =>
-        Number(alert(b)) - Number(alert(a)) ||
+        Number(isAlert(b)) - Number(isAlert(a)) ||
         (a.coverage ?? Infinity) - (b.coverage ?? Infinity),
     );
-  const row = visible.find((r) => key(r) === selected) ?? visible[0];
-  const alerts = visible.filter(alert);
+
+  const row = visible.find((r) => rowKey(r) === selected) ?? visible[0];
+  const alerts = visible.filter(isAlert);
   const choose = (r: Row) => {
-    select(key(r));
+    select(rowKey(r));
     edit.reset();
   };
+
+  const stockRatio = (r: Row) => {
+    const target = Math.max(r.reorder * 2, r.available + r.needed, 1);
+    return Math.min(100, Math.round((r.available / target) * 100));
+  };
+
   return (
-    <div className="inventory">
-      <div className="row">
-        <h1>Inventory predictor</h1>
-        <select
+    <div className="inventory space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Inventory predictor
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Quantities in reams · Dates in IST{' '}
+            {rows.some((r) => r.simulated) &&
+              '· Includes simulated opening stock and demand'}
+          </p>
+        </div>
+        <Select
           aria-label="Warehouse"
+          className="w-full sm:w-56"
           value={filter}
           onChange={(e) => {
             setFilter(e.target.value);
@@ -176,49 +235,127 @@ export default function Inventory({
               {place(s)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
-      <p>
-        Quantities in reams · Dates in IST{' '}
-        {rows.some((r) => r.simulated) &&
-          '· Includes simulated opening stock and demand'}
-      </p>
-      <div className="warnings" aria-live="polite">
-        <b>{alerts.length} shortage alerts</b>
+
+      {/* Shortage Alert Strip */}
+      <div
+        className="warnings flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 dark:border-amber-900/60 dark:bg-amber-950/30"
+        aria-live="polite"
+      >
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          {alerts.length} shortage alerts
+        </span>
         {alerts.map((r) => (
-          <button key={key(r)} onClick={() => choose(r)}>
+          <button
+            key={rowKey(r)}
+            type="button"
+            onClick={() => choose(r)}
+            className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 shadow-sm hover:bg-amber-100 dark:border-amber-800 dark:bg-navy-900 dark:text-amber-200"
+          >
             {place(r.site)} · {r.sku} · {r.risk}
           </button>
         ))}
       </div>
+
       {row && (
-        <>
-          <div className="stock-layout">
-            <aside>
-              {visible.map((r) => (
+        <div className="stock-layout grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          {/* Left SKU Selector Rail */}
+          <aside className="lg:col-span-4 space-y-2 rounded-xl border border-border/80 bg-card p-3 shadow-card lg:max-h-[82vh] overflow-y-auto">
+            {visible.map((r) => {
+              const active = rowKey(row) === rowKey(r);
+              const alert = isAlert(r);
+              const ratio = stockRatio(r);
+              return (
                 <button
-                  key={key(r)}
-                  className={key(row) === key(r) ? 'active' : ''}
+                  key={rowKey(r)}
+                  type="button"
                   onClick={() => choose(r)}
+                  className={cn(
+                    'w-full rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring space-y-2',
+                    active
+                      ? 'active border-signal bg-amber-50/70 shadow-sm dark:bg-amber-950/30'
+                      : 'border-border/70 bg-background/50 hover:bg-muted/60',
+                  )}
                 >
-                  <b>{place(r.site)}</b>
-                  <div className="row">
-                    {r.size} · {r.gsm} GSM <strong>{r.available} free</strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <b className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      {place(r.site)}
+                    </b>
+                    {r.coverage !== null ? (
+                      <Badge
+                        variant={
+                          r.coverage <= r.lead
+                            ? 'danger'
+                            : r.coverage <= r.lead + 4
+                              ? 'warning'
+                              : 'success'
+                        }
+                      >
+                        {r.coverage.toFixed(1)}d left
+                      </Badge>
+                    ) : (
+                      <StatusPill status={r.risk} />
+                    )}
                   </div>
-                  <span>{r.pending ? 'Incoming · ' + r.incoming : r.risk}</span>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-foreground">
+                      {r.size} · {r.gsm} GSM
+                    </span>
+                    <strong className="font-mono text-sm font-bold text-foreground tabular-nums">
+                      {r.available} free
+                    </strong>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all',
+                        alert
+                          ? 'bg-red-500'
+                          : r.risk === 'Healthy'
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500',
+                      )}
+                      style={{ width: `${Math.max(4, ratio)}%` }}
+                    />
+                  </div>
+                  <span className="block text-[11px] font-medium text-muted-foreground">
+                    {r.pending ? 'Incoming · ' + r.incoming : r.risk}
+                  </span>
                 </button>
-              ))}
-            </aside>
-            <article key={key(row)}>
-              <div className="row">
-                <h2>
-                  {place(row.site)} · {row.size} {row.gsm} GSM
-                </h2>
-                <strong className={alert(row) ? 'warning' : 'badge'}>
-                  {row.risk}
-                </strong>
+              );
+            })}
+          </aside>
+
+          {/* Right Predictor Detail */}
+          <Card key={rowKey(row)} className="lg:col-span-8 min-w-0">
+            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-5 w-5 text-signal" />
+                  <CardTitle className="text-xl">
+                    {place(row.site)} · {row.size} {row.gsm} GSM
+                  </CardTitle>
+                </div>
+                <CardDescription>
+                  SKU <code className="font-mono">{row.sku}</code> · Reorder
+                  point {row.reorder} reams · Safety {row.safety} reams
+                </CardDescription>
               </div>
-              <section>
+              <div className="flex items-center gap-2">
+                {row.coverage !== null && (
+                  <Badge variant="info">
+                    {row.coverage.toFixed(1)} days left
+                  </Badge>
+                )}
+                <StatusPill status={row.risk} />
+              </div>
+            </CardHeader>
+
+            <CardContent className="pt-5 space-y-6">
+              {/* Stock Balances Grid */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {Object.entries({
                   'On hand': row.onHand,
                   Available: row.available,
@@ -226,23 +363,39 @@ export default function Inventory({
                   Incoming: row.incoming,
                   'In transit': row.transit,
                 }).map(([label, n]) => (
-                  <div key={label}>
-                    <small>{label}</small>
-                    <strong>{n}</strong>
+                  <div
+                    key={label}
+                    className="rounded-xl border border-border/70 bg-muted/40 p-3"
+                  >
+                    <small className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                      {label}
+                    </small>
+                    <strong className="mt-1 block font-display text-2xl font-extrabold text-foreground tabular-nums">
+                      {n}
+                    </strong>
                   </div>
                 ))}
-              </section>
-              <p>
+              </div>
+              <p className="text-xs text-muted-foreground">
                 Available excludes reservations. Incoming includes dispatched
                 stock until receipt.
               </p>
-              <div className="advice">
+
+              {/* Recommended Restock Panel */}
+              <div
+                className={cn(
+                  'advice rounded-xl border p-4 space-y-2',
+                  row.needed > 0
+                    ? 'border-amber-300 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30'
+                    : 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30',
+                )}
+              >
                 {row.pending ? (
                   <>
-                    <h3>
+                    <h3 className="font-display text-base font-bold">
                       {row.incoming} reams from Bengaluru · {row.pending.status}
                     </h3>
-                    <p>
+                    <p className="text-sm text-muted-foreground">
                       ETA {format(row.pending.eta)} ·{' '}
                       {row.pending.status === 'Delivered'
                         ? 'Awaiting warehouse receipt'
@@ -251,14 +404,20 @@ export default function Inventory({
                         ? ' · Further shortage of ' + row.needed + ' reams'
                         : ''}
                     </p>
-                    <button onClick={() => track(row.pending!.id)}>
+                    <Button
+                      variant="accent"
+                      onClick={() => track(row.pending!.id)}
+                    >
                       Open transfer
-                    </button>
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
                   </>
                 ) : row.needed > 0 ? (
                   <>
-                    <h3>Reorder now · {row.needed} reams needed</h3>
-                    <p>
+                    <h3 className="font-display text-base font-bold text-amber-950 dark:text-amber-200">
+                      Reorder now · {row.needed} reams needed
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
                       Target {row.needed + row.available} reams for lead time,
                       two safety days and a week of sales.{' '}
                       {row.site !== 'Bengaluru'
@@ -268,7 +427,8 @@ export default function Inventory({
                         : 'Arrange mill production or supplier replenishment.'}
                     </p>
                     {row.quantity > 0 ? (
-                      <button
+                      <Button
+                        variant="accent"
                         disabled={edit.isPending}
                         onClick={() =>
                           edit.mutate({
@@ -282,15 +442,17 @@ export default function Inventory({
                         }
                       >
                         Approve {row.quantity} reams from {row.source}
-                      </button>
+                      </Button>
                     ) : (
                       row.site !== 'Bengaluru' && (
-                        <p>No transferable surplus. Arrange external supply.</p>
+                        <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                          No transferable surplus. Arrange external supply.
+                        </p>
                       )
                     )}
                   </>
                 ) : (
-                  <h3>
+                  <h3 className="font-display text-base font-bold text-emerald-900 dark:text-emerald-200">
                     {row.daysToOrder === null
                       ? 'No reorder date yet'
                       : row.daysToOrder === 0
@@ -299,58 +461,111 @@ export default function Inventory({
                   </h3>
                 )}
               </div>
-              <div className="metrics">
-                <div>
-                  <small>Cover today</small>
-                  {row.coverage === null
-                    ? '—'
-                    : row.coverage.toFixed(1) + ' days'}
+
+              {/* Coverage Metrics */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-border/70 p-3.5">
+                  <small className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    Cover today
+                  </small>
+                  <div className="mt-1 font-display text-lg font-bold">
+                    {row.coverage === null
+                      ? '—'
+                      : row.coverage.toFixed(1) + ' days'}
+                  </div>
                 </div>
-                <div>
-                  <small>Stockout before receipts</small>
-                  {row.stockout ? format(row.stockout) : '—'}
+                <div className="rounded-xl border border-border/70 p-3.5">
+                  <small className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <TrendingDown className="h-3.5 w-3.5" />
+                    Stockout before receipts
+                  </small>
+                  <div className="mt-1 font-display text-lg font-bold">
+                    {row.stockout ? format(row.stockout) : '—'}
+                  </div>
                 </div>
-                <div>
-                  <small>Reorder point</small>
-                  {row.reorder}
+                <div className="rounded-xl border border-border/70 p-3.5">
+                  <small className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <Boxes className="h-3.5 w-3.5" />
+                    Reorder point
+                  </small>
+                  <div className="mt-1 font-display text-lg font-bold tabular-nums">
+                    {row.reorder} reams
+                  </div>
                 </div>
               </div>
-              <h3>Daily customer demand</h3>
-              <p>
-                7-day average {row.week.toFixed(1)} · 14-day average{' '}
-                {row.fortnight.toFixed(1)} · Forecast {row.daily.toFixed(1)}{' '}
-                reams/day
-              </p>
-              {row.demand.length < 14 && (
-                <p>
-                  Limited history · Using {row.demand.length} observed days.
+
+              {/* Demand Chart */}
+              <div className="space-y-2 rounded-xl border border-border/80 bg-background/50 p-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-display text-base font-bold">
+                    Daily customer demand
+                  </h3>
+                  <span className="text-xs text-muted-foreground">
+                    7-day avg {row.week.toFixed(1)} · 14-day avg{' '}
+                    {row.fortnight.toFixed(1)} · Forecast {row.daily.toFixed(1)}{' '}
+                    reams/day
+                  </span>
+                </div>
+                {row.demand.length < 14 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    Limited history · Using {row.demand.length} observed days.
+                  </p>
+                )}
+                <div className="h-48 w-full pt-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={row.demand}
+                      margin={{ top: 10, right: 10, left: -16, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        vertical={false}
+                        stroke="hsl(var(--border))"
+                        strokeDasharray="3 3"
+                      />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={(v) => String(v).slice(5)}
+                        fontSize={11}
+                        tick={{ fill: 'hsl(var(--muted-foreground))' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        width={34}
+                        allowDecimals={false}
+                        fontSize={11}
+                        tick={{ fill: 'hsl(var(--muted-foreground))' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'hsl(var(--popover))',
+                          borderColor: 'hsl(var(--border))',
+                          borderRadius: '0.75rem',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar
+                        name="Reams"
+                        dataKey="quantity"
+                        fill="#F59E0B"
+                        radius={[6, 6, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  The forecast averages both windows. Reorder at {row.lead} days
+                  of lead-time demand plus {row.safety} safety reams. Transfers
+                  are excluded from sales.
                 </p>
-              )}
-              <ResponsiveContainer width="100%" height={175}>
-                <BarChart data={row.demand} margin={{ top: 16, right: 10 }}>
-                  <CartesianGrid vertical={false} stroke="#e7edf2" />
-                  <XAxis
-                    dataKey="date"
-                    tickFormatter={(v) => String(v).slice(5)}
-                    fontSize={11}
-                  />
-                  <YAxis width={34} allowDecimals={false} fontSize={11} />
-                  <Tooltip />
-                  <Bar
-                    name="Reams"
-                    dataKey="quantity"
-                    fill="#078674"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-              <p>
-                The forecast averages both windows. Reorder at {row.lead} days
-                of lead-time demand plus {row.safety} safety reams. Transfers
-                are excluded from sales.
-              </p>
+              </div>
+
+              {/* Record Stock Movement */}
               <form
-                className="movement"
+                className="movement grid grid-cols-1 gap-3 border-t border-border/70 pt-5 sm:grid-cols-3 items-end"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const form = new FormData(e.currentTarget);
@@ -364,16 +579,16 @@ export default function Inventory({
                   });
                 }}
               >
-                <label>
-                  Stock movement
-                  <select name="action">
+                <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
+                  <span>Stock movement</span>
+                  <Select name="action">
                     <option value="sale">Local customer sale</option>
                     <option value="supply">External supply received</option>
-                  </select>
+                  </Select>
                 </label>
-                <label>
-                  Reams
-                  <input
+                <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
+                  <span>Reams</span>
+                  <Input
                     type="number"
                     required
                     min="1"
@@ -381,70 +596,107 @@ export default function Inventory({
                     name="quantity"
                   />
                 </label>
-                <button disabled={edit.isPending}>Record</button>
+                <Button type="submit" disabled={edit.isPending}>
+                  Record
+                </Button>
               </form>
-              {edit.isSuccess && <p role="status">Movement saved.</p>}
+
+              {edit.isSuccess && (
+                <p
+                  role="status"
+                  className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  Movement saved.
+                </p>
+              )}
+
               <WarehouseSettings key={row.site + row.lead} row={row} />
               <Price key={row.sku + ':' + row.price} row={row} />
-              {edit.error && <p role="alert">{edit.error.message}</p>}
-              <details>
-                <summary>Stock movements ({row.movements.length})</summary>
-                {row.movements.map((m, i) => (
-                  <div className="event" key={i}>
-                    <div className="row">
-                      <b>
-                        {m.kind} · {m.quantity} reams
-                      </b>
-                      <time>
-                        {new Date(m.at).toLocaleString('en-IN', {
-                          timeZone: 'Asia/Kolkata',
-                        })}
-                      </time>
+
+              {edit.error && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {edit.error.message}
+                </p>
+              )}
+
+              <details className="rounded-xl border border-border/80 bg-muted/20 px-4 py-3">
+                <summary className="cursor-pointer text-sm font-semibold text-foreground">
+                  Stock movements ({row.movements.length})
+                </summary>
+                <div className="mt-3 divide-y divide-border/70">
+                  {row.movements.map((m, i) => (
+                    <div key={i} className="py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="font-semibold text-foreground">
+                          {m.kind} · {m.quantity} reams
+                        </b>
+                        <time className="text-muted-foreground">
+                          {new Date(m.at).toLocaleString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                          })}
+                        </time>
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {m.simulated ? 'Simulated' : m.actor} {m.reference}
+                      </p>
                     </div>
-                    <p>
-                      {m.simulated ? 'Simulated' : m.actor} {m.reference}
-                    </p>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </details>
-            </article>
-          </div>
-        </>
+            </CardContent>
+          </Card>
+        </div>
       )}
-      <details>
-        <summary>Add a paper product</summary>
-        <form
-          className="movement"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            edit.mutate({
-              action: 'create',
-              size: data.get('size'),
-              gsm: Number(data.get('gsm')),
-            });
-          }}
-        >
-          <label>
-            Paper size
-            <select name="size">
-              {['A3', 'A4', 'A5'].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            GSM
-            <input required type="number" name="gsm" min="40" max="500" />
-          </label>
-          <button disabled={edit.isPending}>Add product</button>
-        </form>
-        <p>
-          Starts at zero across all warehouses. Record external supply when it
-          arrives.
+
+      {/* Add a paper product */}
+      <Card>
+        <CardContent className="pt-5">
+          <details>
+            <summary className="flex cursor-pointer items-center gap-2 font-display text-sm font-bold text-foreground">
+              <PackagePlus className="h-4 w-4 text-signal" />
+              Add a paper product
+            </summary>
+            <form
+              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                edit.mutate({
+                  action: 'create',
+                  size: data.get('size'),
+                  gsm: Number(data.get('gsm')),
+                });
+              }}
+            >
+              <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
+                <span>Paper size</span>
+                <Select name="size">
+                  {['A3', 'A4', 'A5'].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </Select>
+              </label>
+              <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
+                <span>GSM</span>
+                <Input required type="number" name="gsm" min="40" max="500" />
+              </label>
+              <Button type="submit" variant="accent" disabled={edit.isPending}>
+                Add product
+              </Button>
+            </form>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Starts at zero across all warehouses. Record external supply when
+              it arrives.
+            </p>
+          </details>
+        </CardContent>
+      </Card>
+
+      {!row && edit.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {edit.error.message}
         </p>
-      </details>
-      {!row && edit.error && <p role="alert">{edit.error.message}</p>}
+      )}
     </div>
   );
 }
