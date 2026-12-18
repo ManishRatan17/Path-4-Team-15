@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 export async function tripTests({
+  url,
   admin,
   customer,
   driver,
@@ -236,7 +237,40 @@ export async function tripTests({
       globalThis.fetch = mock;
     }
     assert.equal((await Order.findById(near)).state, 'Pending');
-    const accepted = await accept(near);
+    const tower = async (path, body) =>
+      fetch(url + '/api/tower/' + path, {
+        method: 'POST',
+        headers: {
+          Authorization:
+            'Bearer ' + (await admin.evaluate(() => sessionStorage.token)),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const input = { order: near };
+    const preview = await tower('preview', {
+      input,
+      changes: { unavailable: [driverId] },
+    });
+    assert.equal(preview.status, 200);
+    const { baseline, scenario } = await preview.json();
+    assert.equal(
+      baseline.routing.best?.driver,
+      driverId,
+      JSON.stringify(baseline.routing.blocked),
+    );
+    assert.deepEqual(baseline.routing.best.shared, [distant]);
+    assert.ok(!scenario.routing.plans.some((p) => p.driver === driverId));
+    assert.equal((await Order.findById(near)).state, 'Pending');
+    const approve = {
+      action: 'approve',
+      key: baseline.routing.best.key,
+      input,
+      id: crypto.randomUUID(),
+      reason: 'Compatible drop',
+    };
+    const accepted = await tower('decision', approve);
+    assert.equal((await tower('decision', approve)).status, 409);
     assert.equal(accepted.status, 200, await accepted.text());
     const shipment = async (id) => (await Order.findById(id)).shipment;
     const one = await shipment(distant),

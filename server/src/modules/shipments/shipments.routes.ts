@@ -1,4 +1,5 @@
-﻿import { readClock, changeClock } from './simulation.js';
+import { checkSpace } from '../tower/capacity.js';
+import { readClock, changeClock } from './simulation.js';
 import { advanceDue } from './gps.worker.js';
 import { env } from '../../config/env.js';
 import { notifyTrip } from './trip.service.js';
@@ -81,15 +82,18 @@ router.get('/options', authorize('admin'), async (_, res, next) => {
 });
 const save: RequestHandler = async (req, res, next) => {
   try {
-    const item = await atomic(async () =>
-      req.method === 'POST'
-        ? await register(req.body, res.locals.user)
-        : await advance(
-            res.locals.user,
-            req.params.id,
-            req.method === 'DELETE' ? { action: 'cancel' } : req.body,
-          ),
-    );
+    const item = await atomic(async () => {
+      const item =
+        req.method === 'POST'
+          ? await register(req.body, res.locals.user)
+          : await advance(
+              res.locals.user,
+              req.params.id,
+              req.method === 'DELETE' ? { action: 'cancel' } : req.body,
+            );
+      if (req.body?.action === 'receive') await checkSpace();
+      return item;
+    });
     void notifyTrip(item.tripId).catch(() =>
       console.error('Trip refresh failed'),
     );

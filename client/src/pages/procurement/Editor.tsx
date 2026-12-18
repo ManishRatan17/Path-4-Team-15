@@ -58,9 +58,15 @@ export function Editor({
   }, []);
   const save = useMutation({
     mutationFn: (command: Record<string, unknown>) =>
-      api<{ id: string }>('/procurement', 'POST', { command, key }),
+      api<{ id: string }>(
+        '/procurement?source=' + (data.synthetic ? 'synthetic' : 'operational'),
+        'POST',
+        { command, key },
+      ),
     onSuccess: ({ id }) => {
-      for (const k of ['procurement', 'inventory', 'catalog'])
+      for (const k of data.synthetic
+        ? ['procurement']
+        : ['procurement', 'inventory', 'catalog'])
         cache.invalidateQueries({ queryKey: [k] });
       close(id);
     },

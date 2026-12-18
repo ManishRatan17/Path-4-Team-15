@@ -26,6 +26,7 @@ const envSchema = z.object({
   GPS_INTERVAL_MS: z.coerce.number().int().min(500).max(60000).default(2000),
   PORT: z.coerce.number().int().positive().default(5000),
   MONGODB_DNS_SERVERS: z.string().optional(),
+  PROCUREMENT_SYNTHETIC_URI: z.string().optional(),
   MONGODB_URI: z.string().min(1),
   JWT_SECRET: z
     .string()

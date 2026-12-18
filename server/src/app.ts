@@ -1,3 +1,4 @@
+import tower from './modules/tower/routes.js';
 import {
   authRouter,
   inventoryRouter,
@@ -15,7 +16,7 @@ import cors from 'cors';
 import express, { type Application } from 'express';
 import { env } from './config/env.js';
 
-export function createApp(): Application {
+export function createApp(ready: () => boolean = () => true): Application {
   const app = express();
 
   app.use(
@@ -24,9 +25,20 @@ export function createApp(): Application {
       credentials: true,
     }),
   );
+  app.use('/api', (_, res, next) => {
+    if (ready()) return next();
+    res.set('Retry-After', '10').status(503).json({
+      error:
+        'Database unavailable. The server is reconnecting. Please try again shortly.',
+    });
+  });
+  app.get('/api/health', (_, res) => {
+    res.json({ ready: true });
+  });
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
+  app.use('/api/tower', tower);
   app.use('/api/procurement', procurement);
   app.use('/api/cart', cartRouter);
   app.use('/api/auth', authRouter);

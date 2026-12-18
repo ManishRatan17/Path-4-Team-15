@@ -88,8 +88,8 @@ export function snapshot(
     return { ...row, quantity, source: quantity ? 'Bengaluru' : null, surplus };
   });
 }
-export async function stock(sku: string) {
-  const product = await Product.findById(sku);
+export async function stock(sku: string, products = Product) {
+  const product = await products.findById(sku);
   if (!product || product.archived)
     throw new Failure(404, 'Unknown paper product.');
   return product;

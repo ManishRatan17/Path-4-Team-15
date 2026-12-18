@@ -75,6 +75,7 @@ type Metrics = {
 };
 export type Data = {
   synthetic: boolean;
+  hasSynthetic:boolean;
   model: null | {
     version: string;
     train: number;

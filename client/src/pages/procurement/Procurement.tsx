@@ -36,7 +36,32 @@ const sections = [
   'Manufacturing',
   'Ledger',
 ];
-export default function Procurement({ live }: { live: boolean }) {
+export default function Procurement({
+  live,
+  operational,
+}: {
+  live: boolean;
+  operational?: boolean;
+}) {
+  const [source, setSource] = useState(operational ? 'operational' : 'auto');
+  return (
+    <Records
+      key={source}
+      source={source}
+      selectSource={setSource}
+      live={live}
+    />
+  );
+}
+function Records({
+  source,
+  selectSource,
+  live,
+}: {
+  source: string;
+  selectSource: (value: string) => void;
+  live: boolean;
+}) {
   const [tab, setTab] = useState('Overview'),
     [search, find] = useState(''),
     [status, filter] = useState('All'),
@@ -48,6 +73,7 @@ export default function Procurement({ live }: { live: boolean }) {
   const [warehouse, setWarehouse] = useState('Bengaluru');
   const po = tab === 'Purchase orders';
   const params = new URLSearchParams({
+    source,
     page: String(po ? page : 1),
     status: po ? status : 'All',
     search: po ? search : '',
@@ -58,6 +84,7 @@ export default function Procurement({ live }: { live: boolean }) {
   const query = useQuery({
     queryKey: ['procurement', params.toString()],
     queryFn: () => api<Data>('/procurement?' + params),
+    retry: 1,
     placeholderData: (prev) => prev,
     refetchInterval: live ? false : 8000,
   });
@@ -74,6 +101,11 @@ export default function Procurement({ live }: { live: boolean }) {
       <p role="alert">
         {query.error.message}{' '}
         <button onClick={() => query.refetch()}>Retry</button>
+        {source !== 'operational' && (
+          <button onClick={() => selectSource('operational')}>
+            Show operational records
+          </button>
+        )}
       </p>
     ) : (
       <p>Loading procurement…</p>
@@ -115,8 +147,21 @@ export default function Procurement({ live }: { live: boolean }) {
     <div className="procurement">
       <div className="row">
         <h1>Procurement & mill</h1>
+        {d.hasSynthetic && (
+          <label className="row">
+            Records
+            <select
+              aria-label="Procurement records"
+              value={d.synthetic ? 'synthetic' : 'operational'}
+              onChange={(e) => selectSource(e.target.value)}
+            >
+              <option value="synthetic">Synthetic records</option>
+              <option value="operational">Operational records</option>
+            </select>
+          </label>
+        )}
         {d.synthetic && (
-          <b className="warn">Synthetic demo · isolated balances</b>
+          <b className="warn">Synthetic data · isolated balances</b>
         )}
       </div>
       <div className="actions">

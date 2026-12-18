@@ -1,21 +1,13 @@
+import { log } from '../tower/audit.js';
+import { checkSpace } from '../tower/capacity.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { atomic } from '../../config/db.js';
 import { Failure } from '../../common/failure.js';
 import { sites, type Site } from '../inventory/inventory.schema.js';
-import { Warehouse } from '../inventory/warehouse.model.js';
 import { stock } from '../inventory/inventory.service.js';
-import {
-  Supplier,
-  Material,
-  PO,
-  Movement,
-  Command,
-  Formula,
-  Batch,
-  totals,
-  demo,
-} from './models.js';
+import { totals, demoName } from './models.js';
+import { primary, type Store } from './store.js';
 
 const id = z.string().trim().min(1).max(80);
 const count = z.number().int().min(0).max(10000000);
@@ -171,47 +163,59 @@ function version(doc: { __v: number }, v?: number) {
   check(v === doc.__v, 'Record changed. Reopen it to see the current version.');
 }
 const uid = (prefix: string) => prefix + '-' + randomUUID();
-async function activeMaterial(material: string) {
-  const m = await Material.findOneAndUpdate(
-    { _id: material, active: true, deletedAt: null },
-    { $inc: { revision: 1 } },
-    { new: true },
-  );
-  check(m, 'Material unavailable.');
-  return m;
-}
-async function move(
-  actor: string,
-  material: string,
-  site: Site,
-  quantity: number,
-  reserved: number,
-  kind: string,
-  reference: string,
-) {
-  const m = await Material.findById(material);
-  check(m && !m.deletedAt, 'Unknown material.');
-  const bin = m.bins.find((b) => b.site === site);
-  check(bin, 'Unknown stock location.');
-  bin.onHand += quantity;
-  bin.reserved += reserved;
-  check(
-    bin.onHand >= bin.reserved && bin.reserved >= 0,
-    'Insufficient available ' + m.name + ' at ' + site,
-  );
-  await m.save();
-  return new Movement({
-    _id: uid('RM'),
-    material,
-    site,
-    quantity,
-    reserved,
-    kind,
-    reference,
-    actor,
-  }).save();
-}
-async function execute(a: Action, actor: string) {
+export async function execute(a: Action, actor: string, db: Store) {
+  const {
+    Supplier,
+    Material,
+    PO,
+    Movement,
+    Formula,
+    Batch,
+    Warehouse,
+    Product,
+  } = db;
+  const demo = () => db.connection.name === demoName;
+  async function activeMaterial(material: string) {
+    const m = await Material.findOneAndUpdate(
+      { _id: material, active: true, deletedAt: null },
+      { $inc: { revision: 1 } },
+      { new: true },
+    );
+    check(m, 'Material unavailable.');
+    return m;
+  }
+  async function move(
+    actor: string,
+    material: string,
+    site: Site,
+    quantity: number,
+    reserved: number,
+    kind: string,
+    reference: string,
+  ) {
+    const m = await Material.findById(material);
+    check(m && !m.deletedAt, 'Unknown material.');
+    const bin = m.bins.find((b) => b.site === site);
+    check(bin, 'Unknown stock location.');
+    bin.onHand += quantity;
+    bin.reserved += reserved;
+    check(
+      bin.onHand >= bin.reserved && bin.reserved >= 0,
+      'Insufficient available ' + m.name + ' at ' + site,
+    );
+    await m.save();
+    return new Movement({
+      _id: uid('RM'),
+      material,
+      site,
+      quantity,
+      reserved,
+      kind,
+      reference,
+      actor,
+    }).save();
+  }
+
   const now = new Date();
   if ('site' in a)
     check(
@@ -491,7 +495,7 @@ async function execute(a: Action, actor: string) {
     }
     case 'formula': {
       distinct(a.inputs);
-      await stock(a.sku);
+      await stock(a.sku, Product);
       for (const x of a.inputs) await activeMaterial(x.material);
       const old = await Formula.findOne({ sku: a.sku });
       if (old) version(old, a.version);
@@ -508,7 +512,7 @@ async function execute(a: Action, actor: string) {
         await Warehouse.exists({ _id: 'Bengaluru', active: true }),
         'Mill unavailable.',
       );
-      const product = await stock(a.sku);
+      const product = await stock(a.sku, Product);
       const batch = new Batch({
         _id: uid('BAT'),
         site: 'Bengaluru',
@@ -570,7 +574,7 @@ async function execute(a: Action, actor: string) {
           );
       }
       if (complete) {
-        const product = await stock(b.sku);
+        const product = await stock(b.sku, Product);
         product.movements.push({
           kind: 'production',
           site: b.site,
@@ -591,7 +595,8 @@ async function execute(a: Action, actor: string) {
     }
   }
 }
-export async function run(body: unknown, actor: string) {
+export async function run(body: unknown, actor: string, db = primary) {
+  const { Command } = db;
   const { command, key } = envelope.parse(body);
   const digest = createHash('sha256')
     .update(JSON.stringify(command))
@@ -605,8 +610,36 @@ export async function run(body: unknown, actor: string) {
       );
       return existing.result;
     }
-    const result = await execute(command, actor);
+    const result = await execute(command, actor, db);
+    if (
+      [
+        'approve',
+        'adjust',
+        'reserve',
+        'complete',
+        'receive',
+        'inspect',
+      ].includes(command.action)
+    )
+      await checkSpace(db);
+    if (
+      db === primary &&
+      db.connection.name !== demoName &&
+      (command.action === 'approve' ||
+        command.action === 'cancel' ||
+        command.action === 'closeShort')
+    ) {
+      await log(
+        actor,
+        'Purchase ' + command.action,
+        result,
+        command.action === 'approve'
+          ? 'Approved purchase draft'
+          : command.reason,
+        command,
+      );
+    }
     await new Command({ _id: key, digest, result, actor }).save();
     return result;
-  });
+  }, db.connection);
 }

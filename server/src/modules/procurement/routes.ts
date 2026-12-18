@@ -2,25 +2,17 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authorize } from '../auth/auth.service.js';
 import { getSocketServer } from '../../config/socket.js';
-import {
-  Supplier,
-  Material,
-  PO,
-  Formula,
-  Batch,
-  Movement,
-  totals,
-  demo,
-} from './models.js';
+import { totals, demoName } from './models.js';
+import { storeFor } from './store.js';
+import { env } from '../../config/env.js';
 import { score, risk, modelInfo } from './analytics.js';
 import { run } from './commands.js';
-import { Product } from '../inventory/inventory.model.js';
 import { snapshot } from '../inventory/inventory.service.js';
-import { warehouses } from '../inventory/warehouse.model.js';
 const router = Router();
 router.use(authorize('admin'));
 const query = z
   .object({
+    source: z.enum(['auto', 'synthetic', 'operational']).default('operational'),
     page: z.coerce.number().int().min(1).max(1000000).default(1),
     search: z.string().trim().max(100).default(''),
     status: z
@@ -45,6 +37,18 @@ const query = z
 router.get('/', async (req, res, next) => {
   try {
     const q = query.parse(req.query);
+    const {
+      Supplier,
+      Material,
+      PO,
+      Formula,
+      Batch,
+      Movement,
+      Product,
+      Warehouse,
+      connection,
+    } = await storeFor(q.source);
+    const synthetic = connection.name === demoName;
     const suppliers = await Supplier.find({ deletedAt: null })
       .sort({ name: 1 })
       .lean();
@@ -124,6 +128,7 @@ router.get('/', async (req, res, next) => {
         o,
         closed.filter((p) => p.supplier === o.supplier),
         now,
+        synthetic,
       );
     const alerts = open
       .map((o) => ({
@@ -150,7 +155,7 @@ router.get('/', async (req, res, next) => {
           .toLowerCase()
           .includes(q.search.toLowerCase()),
     );
-    const sites = await warehouses();
+    const sites = await Warehouse.find({ active: true }).lean();
     const products = (await Product.find({ archived: { $ne: true } })).map(
       (p) => {
         const row = snapshot(p, +now, sites)[0];
@@ -167,8 +172,9 @@ router.get('/', async (req, res, next) => {
       .skip((q.ledger - 1) * 20)
       .limit(20);
     res.json({
-      synthetic: demo(),
-      model: modelInfo(),
+      synthetic,
+      hasSynthetic: !!env.PROCUREMENT_SYNTHETIC_URI,
+      model: modelInfo(synthetic),
       months,
       suppliers: profiles,
       materials,
@@ -213,10 +219,15 @@ router.get('/', async (req, res, next) => {
 });
 router.post('/', async (req, res, next) => {
   try {
-    const id = await run(req.body, res.locals.user.id);
+    const source = z
+      .enum(['synthetic', 'operational'])
+      .default('operational')
+      .parse(req.query.source);
+    const db = await storeFor(source);
+    const id = await run(req.body, res.locals.user.id, db);
     const io = getSocketServer();
     io.to('admin').emit('procurement:changed');
-    if (req.body.command.action === 'complete') {
+    if (source === 'operational' && req.body.command.action === 'complete') {
       io.to('admin').emit('inventory:changed');
       io.to('catalog').emit('catalog:changed');
     }

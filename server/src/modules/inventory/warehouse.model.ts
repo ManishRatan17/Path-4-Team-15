@@ -8,6 +8,8 @@ export const Warehouse = model(
       name: { type: String, required: true, trim: true },
       latitude: { type: Number, required: true, min: -90, max: 90 },
       longitude: { type: Number, required: true, min: -180, max: 180 },
+      capacityKg: { type: Number, min: 1 },
+      capacityRevision: { type: Number, default: 0 },
       lead: { type: Number, min: 1, max: 90, required: true },
       active: { type: Boolean, default: true },
     },

@@ -9,6 +9,7 @@ async function seed() {
   await connectDatabase();
   await migrate();
   await seedInventory();
+  if (process.argv.includes('--inventory-only')) return;
   for (const [role, name, alias] of [
     ['admin', 'Ananya Rao', 'admin'],
     ['customer', 'Cedar Press', 'customer'],

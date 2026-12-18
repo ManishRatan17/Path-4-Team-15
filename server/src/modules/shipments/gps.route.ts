@@ -1,4 +1,5 @@
-﻿import { decode } from '@googlemaps/polyline-codec';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { decode } from '@googlemaps/polyline-codec';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import type { Purchase } from '../orders/orders.model.js';
@@ -89,7 +90,23 @@ export function sampleRoad(encoded: string) {
     roadPoint(encoded, n / steps),
   );
 }
-export async function drivingRoute(coords: number[][]) {
+// Reuse an identical OSRM lookup only within one optimizer request. An approval
+// always starts with an empty cache, independent of its earlier preview.
+const routeScope = new AsyncLocalStorage<
+  Map<string, ReturnType<typeof fetchRoute>>
+>();
+export function withRoutes<T>(work: () => Promise<T>) {
+  return routeScope.run(new Map(), work);
+}
+export function drivingRoute(coords: number[][]) {
+  const cache = routeScope.getStore();
+  if (!cache) return fetchRoute(coords);
+  const key = JSON.stringify(coords);
+  const route = cache.get(key) ?? fetchRoute(coords);
+  cache.set(key, route);
+  return route;
+}
+async function fetchRoute(coords: number[][]) {
   const points = coords.map(([lat, lng]) => [lng, lat].join(',')).join(';');
   const url =
     env.OSRM_URL.replace(/\/$/, '') +

@@ -1,4 +1,4 @@
-﻿import { initialEstimate, plannedStops } from '../shipments/gps.eta.js';
+import { initialEstimate, plannedStops } from '../shipments/gps.eta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Warehouse } from '../inventory/warehouse.model.js';
 import { Cart } from './cart.model.js';
@@ -53,7 +53,7 @@ export async function catalog(pin?: string) {
   );
 }
 
-async function move(
+export async function move(
   order: Purchase,
   kind: 'reserve' | 'release' | 'customerDispatch',
 ) {

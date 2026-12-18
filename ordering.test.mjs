@@ -723,6 +723,7 @@ export async function ordering({
   );
   const { tripTests } = await import('./trip.test.mjs');
   await tripTests({
+    url,
     admin,
     customer,
     driver,

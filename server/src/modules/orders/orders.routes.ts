@@ -1,4 +1,5 @@
-﻿import { notifyTrip } from '../shipments/trip.service.js';
+import { log } from '../tower/audit.js';
+import { notifyTrip } from '../shipments/trip.service.js';
 import { decode } from '@googlemaps/polyline-codec';
 import { atomic } from '../../config/db.js';
 import { Router } from 'express';
@@ -10,7 +11,7 @@ import { catalog, decide, place, cancel } from './orders.service.js';
 import { stock } from '../inventory/inventory.service.js';
 const router = Router();
 router.use(authorize());
-function notify(order: Purchase) {
+export function notify(order: Purchase) {
   void notifyTrip(order.shipment?.tripId).catch(() =>
     console.error('Trip refresh failed'),
   );
@@ -75,9 +76,17 @@ router.post('/', authorize('customer'), async (req, res, next) => {
 });
 router.patch('/:id', authorize('admin'), async (req, res, next) => {
   try {
-    const order = await atomic(() =>
-      decide(res.locals.user, req.params.id, req.body),
-    );
+    const order = await atomic(async () => {
+      const order = await decide(res.locals.user, req.params.id, req.body);
+      await log(
+        res.locals.user.id,
+        order.shipment?.tripId ? 'Consolidation' : 'Order decision',
+        order.shipment?._id ?? 'Rejected',
+        order.shipment?.history.at(-1)?.label ?? 'Rejected from Orders',
+        { order: order._id, ...req.body },
+      );
+      return order;
+    });
     notify(order);
     res.json({ id: order._id });
   } catch (e) {

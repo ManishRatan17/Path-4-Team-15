@@ -1,4 +1,5 @@
-﻿import { Batch, Material, PO } from './procurement/models.js';
+import { guarded } from './tower/capacity.js';
+import { Batch, Material, PO } from './procurement/models.js';
 import { Router, type Request, type RequestHandler } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
@@ -24,7 +25,7 @@ function endpoint(
     try {
       const write = req.method !== 'GET';
       const result = write
-        ? await atomic(() => run(req, res.locals.user.id))
+        ? await atomic(() => guarded(() => run(req, res.locals.user.id)))
         : await run(req, res.locals.user.id);
       if (!result) throw new Failure(404, 'Record not found.');
       if (write) {

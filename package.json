@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently -n \"SERVER,CLIENT\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
     "dev:client": "npm --prefix client run dev",
+    "predev:server": "node tools/procurement.mjs ensure",
     "dev:server": "npm --prefix server run dev",
     "build": "npm run build:server && npm run build:client",
     "build:client": "npm --prefix client run build",
@@ -16,7 +17,7 @@
     "test:procurement": "npm run build:server && node procurement.demo.test.mjs",
     "procurement:seed": "npm run build:server && node tools/procurement.mjs seed",
     "procurement:reset": "npm run build:server && node tools/procurement.mjs reset",
-    "procurement:start": "npm run build:server && node tools/procurement.mjs start",
+    "procurement:start": "node tools/procurement.mjs connect && npm run dev",
     "procurement:train": "python tools/procurement_demo.py --train",
     "db:atlas": "node server/atlas.mjs",
     "db:local": "node local-db.mjs"

@@ -2,18 +2,18 @@
 
 Open **Admin → Procurement**. Supplier offers reference raw materials. Only completing a production batch creates finished paper inventory. All procurement reads and actions require an admin JWT.
 
-## Local demonstration
+## Synthetic records in the main admin portal
 
 Use Node.js and Python 3.11+ from the repository root. Install the project's npm dependencies first. Python uses only the standard library to generate the dataset. Training also requires scikit-learn. The checked-in model already supports local inference.
 
 ```sh
 npm run procurement:seed
-npm run procurement:start
+npm run dev
 ```
 
-The first seed prints credentials for the demo accounts. Save the admin login privately. The second command hosts the demo at http://127.0.0.1:5176 with its API on port 5013. The normal application can continue to use its own ports and MongoDB connection. In Windows PowerShell use npm.cmd if script execution is restricted.
+Open http://localhost:5173 and sign in with your usual admin credentials. Choose **Procurement**. When linked, the **Records** filter defaults to synthetic data. Switch to **Operational records** to work with normal inventory and balances. Both sets use the main application's JWT and administrator permissions. No separate page or login is needed.
 
-The demo commands use the existing local MongoDB replica on port 27138 and the dedicated database `dunder_procurement_demo`. They override the operational URI for their child processes. The importer checks database ownership before writing, requires synthetic records and refuses to seed an unowned nonempty database. Repeated seeding leaves existing records unchanged. Generated files under server/.procurement-demo.json are ignored by git. Use CP3_PYTHON to specify a Python executable for the demo scripts if needed.
+Seeding links the local replica on port 27138 and its dedicated `dunder_procurement_demo` database via `PROCUREMENT_SYNTHETIC_URI` in server/.env.local. The main MONGODB_URI stays unchanged. Startup with npm run dev checks the local replica when configured. Restart the backend after first linking. Removing the optional setting disables synthetic access. To link an already seeded database use `node tools/procurement.mjs connect`. The importer checks database ownership before writing, requires synthetic records and refuses to initialize an unowned nonempty database. Repeated seeding leaves existing records unchanged. Generated files under server/.procurement-demo.json are ignored by git. Use CP3_PYTHON to specify a Python executable for the scripts if needed.
 
 To reproduce the supplied training snapshot, use the following seed options on first setup. Without an explicit date, generation ends on the current UTC date.
 
@@ -21,7 +21,7 @@ To reproduce the supplied training snapshot, use the following seed options on f
 npm run procurement:seed -- --seed 42 --suppliers 20 --orders 1500 --months 12 --as-of 2026-12-18
 ```
 
-Stop the demo before resetting. This explicitly replaces synthetic procurement records, reservations, formulas, batch history and payment entries in the marked demo database. The same transaction removes finished output from those synthetic batches. Reset fails if removing it would leave insufficient stock for existing reservations or orders. It leaves users, products, other finished-stock movements, shipments and customer orders intact. It is a procurement dataset reset, not a full application reset.
+Stop the backend before resetting the synthetic dataset. This explicitly replaces synthetic procurement records, reservations, formulas, batch history and payment entries in the marked demo database. The same transaction removes finished output from those synthetic batches. Reset fails if removing it would leave insufficient stock for existing reservations or orders. It leaves users, products, other finished-stock movements, shipments and customer orders intact. It is a procurement dataset reset, not a full application reset.
 
 ```sh
 npm run procurement:reset -- --confirm-demo --seed 42 --suppliers 20 --orders 1500 --months 12
@@ -56,7 +56,7 @@ npm run procurement:train -- --as-of 2026-12-18 --seed 42
 
 Training writes server/src/modules/procurement/late-model.json. Rebuild and restart the backend to load a new model. The deterministic generator varies supplier quality, delay, partial delivery, pricing, quantity, due-date slack and season. The target is whether the final receipt was late. Features are the smoothed prior supplier late rate, lead days, promised slack, log order quantity and June–September indicator. Only outcomes closed strictly before the historical approval contribute to its prior rate. Chronological boundaries are at the 70th and 85th percentiles of approval dates. Orders unresolved at each split boundary are purged. Scaling and fitting use training data only.
 
-The model version, split dates, sample counts and metrics are stored with the coefficients. Arrows show the direction of the largest standardized logistic contributions. These are associations on synthetic data. There is no demonstrated real-world predictive accuracy. Node uses this model only in the demo database. Operational databases and missing or invalid models use the labeled rule based on historical lateness, schedule slack and season. No Python service, subscription or external AI API runs in production.
+The model version, split dates, sample counts and metrics are stored with the coefficients. Arrows show the direction of the largest standardized logistic contributions. These are associations on synthetic data. There is no demonstrated real-world predictive accuracy. Node uses this model only for synthetic records. Operational databases and missing or invalid models use the labeled rule based on historical lateness, schedule slack and season. No Python service, subscription or external AI API runs in production.
 
 ## API and verification
 

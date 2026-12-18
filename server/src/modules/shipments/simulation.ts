@@ -35,10 +35,18 @@ const changes = z
   })
   .strict()
   .refine((v) => v.multiplier !== undefined || v.paused !== undefined);
-export async function readClock(): Promise<Clock> {
+export async function readClock(preview = false): Promise<Clock> {
   const existing = await ClockModel.findById(key).lean();
   if (existing) return existing;
   const anchor = new Date();
+  if (preview)
+    return {
+      anchor,
+      virtualMs: +anchor,
+      multiplier: 1,
+      paused: false,
+      revision: 0,
+    };
   return ClockModel.findOneAndUpdate(
     { _id: key },
     {

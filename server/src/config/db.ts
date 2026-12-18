@@ -3,8 +3,11 @@ import mongoose from 'mongoose';
 import { env } from './env.js';
 // Every Mongoose operation in the callback shares its session, including nested services.
 mongoose.set('transactionAsyncLocalStorage', true);
-export function atomic<T>(work: () => Promise<T>) {
-  return mongoose.connection.transaction(work, {
+export function atomic<T>(
+  work: () => Promise<T>,
+  connection = mongoose.connection,
+) {
+  return connection.transaction(work, {
     readConcern: { level: 'snapshot' },
     writeConcern: { w: 'majority' },
   });

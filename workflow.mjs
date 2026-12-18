@@ -247,6 +247,58 @@ try {
   assert.equal(mumbai.source, 'Bengaluru');
   const { site, sku, version, quantity, day } = mumbai;
   const approve = { site, sku, version, quantity, day, action: 'approve' };
+  const headers = {
+    Authorization:
+      'Bearer ' + (await admin.evaluate(() => sessionStorage.token)),
+    'Content-Type': 'application/json',
+  };
+  const tower = async () =>
+    (await fetch(url + '/api/tower', { headers })).json();
+  const initialTower = await tower();
+  const offer = initialTower.rows.find(
+    (r) => r.name === sku && r.site === site,
+  ).plan;
+  assert.equal(offer.kind, 'Transfer');
+  const bay = initialTower.capacity.find((w) => w.site === site);
+  const restrict = async (revision, limit) =>
+    fetch(url + '/api/tower/decision', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'capacity',
+        id: crypto.randomUUID(),
+        site,
+        limit,
+        revision,
+        reason: 'Transfer headroom',
+      }),
+    });
+  assert.equal(
+    (
+      await restrict(
+        bay.revision,
+        Math.max(1, Math.ceil(bay.occupied + bay.incoming)),
+      )
+    ).status,
+    200,
+  );
+  const blockedTransfer = await inventory(admin, approve);
+  assert.equal(blockedTransfer.status, 409);
+  assert.match((await blockedTransfer.json()).error, /capacity exceeded/);
+  const constrained = await tower();
+  assert.equal(
+    constrained.rows.find((r) => r.name === sku && r.site === site).plan,
+    null,
+  );
+  assert.equal(
+    (
+      await restrict(
+        constrained.capacity.find((w) => w.site === site).revision,
+        bay.limit,
+      )
+    ).status,
+    200,
+  );
   assert.equal(
     (await inventory(admin, { ...approve, quantity: quantity + 1 })).status,
     409,
@@ -433,6 +485,8 @@ try {
   });
   const { testMill } = await import('./procurement.test.mjs');
   await testMill({ url, admin, customer, driver });
+  const { towerTests } = await import('./tower.test.mjs');
+  await towerTests({ url, admin, customer, driver, inventory, read });
   const { databaseTests } = await import('./database.test.mjs');
   await databaseTests({ url, admin, customer, mongoose, read });
   console.log(

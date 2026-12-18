@@ -16,7 +16,8 @@ const file = join(dir, 'data.json');
 const db = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 try {
   const uri = db.getUri('dunder_procurement_demo');
-  process.env.MONGODB_URI = uri;
+  process.env.MONGODB_URI = db.getUri('main_tracking');
+  process.env.PROCUREMENT_SYNTHETIC_URI = uri;
   process.env.CLIENT_ORIGIN = 'http://127.0.0.1:15175';
   const { importDemo } =
     await import('./server/dist/modules/procurement/demo.js');
@@ -87,6 +88,10 @@ try {
     await import('./server/dist/modules/inventory/inventory.seed.js');
   await migrate();
   await seedInventory();
+  await mongoose.disconnect();
+  await mongoose.connect(process.env.MONGODB_URI);
+  await migrate();
+  await seedInventory();
   const password = crypto.randomUUID();
   await User.create({
     name: 'Synthetic admin',
@@ -117,7 +122,7 @@ try {
   await page.getByText('Sign in').click();
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Procurement').click();
-  await page.getByText(/Synthetic demo/).waitFor();
+  await page.getByText(/Synthetic data/).waitFor();
   await page.getByText(/1500 purchase orders/).waitFor();
   if (process.env.CP3_SCREENSHOT)
     await page.screenshot({ path: process.env.CP3_SCREENSHOT });
@@ -165,9 +170,21 @@ try {
   await dialog.getByLabel('Extra wasted units').fill('1');
   await button('Confirm').click();
   await page.getByText('A4-75 · 2220 available').waitFor();
-  assert.equal(await PO.countDocuments({ synthetic: true }), 1501);
+  assert.equal(await PO.countDocuments(), 0);
+  assert.equal(await Movement.countDocuments(), 0);
+  const select = page.getByLabel('Procurement records');
+  await select.selectOption('operational');
+  await page.getByText(/0 purchase orders/).waitFor();
+  await button('Manufacturing').click();
+  await page.getByText('A4-75 · 2200 available').waitFor();
+  await select.selectOption('synthetic');
+  await page.getByText(/1501 purchase orders/).waitFor();
+  const { storeFor } =
+    await import('./server/dist/modules/procurement/store.js');
+  const linked = await storeFor('synthetic');
+  assert.equal(await linked.PO.countDocuments({ synthetic: true }), 1501);
   assert.equal(
-    await Movement.countDocuments({ kind: 'Waste', synthetic: true }),
+    await linked.Movement.countDocuments({ kind: 'Waste', synthetic: true }),
     1,
   );
   console.log(

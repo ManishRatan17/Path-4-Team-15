@@ -70,18 +70,17 @@ const moving = ['Dispatched', 'In Transit', 'Out for Delivery'];
 const quantity = (o: Purchase) =>
   o.lines.reduce((sum, l) => sum + l.quantity, 0);
 const active = { status: { $nin: ['Delivered', 'Cancelled'] } };
-export async function lockDriver(id: string) {
+export async function lockDriver(id: string, preview = false) {
   // Every assignment path writes the same driver document inside its transaction.
-  const driver = await User.findOneAndUpdate(
-    {
-      _id: id,
-      role: 'delivery',
-      disabled: { $ne: true },
-      'driver.available': { $ne: false },
-    },
-    { $inc: { __v: 1 } },
-    { new: true },
-  );
+  const filter = {
+    _id: id,
+    role: 'delivery',
+    disabled: { $ne: true },
+    'driver.available': { $ne: false },
+  };
+  const driver = preview
+    ? await User.findOne(filter)
+    : await User.findOneAndUpdate(filter, { $inc: { __v: 1 } }, { new: true });
   if (!driver)
     throw new Failure(400, 'Invalid or unavailable delivery person.');
   if (
@@ -272,10 +271,10 @@ function advanceRun(run: Run, clock: Clock, now: Date) {
   run.metres =
     (prev?.metres ?? 0) + fraction * (next.metres - (prev?.metres ?? 0));
 }
-export async function groupOrder(order: Purchase) {
+export async function groupOrder(order: Purchase, preview = false) {
   const shipment = order.shipment!;
   const id = shipment.driver!;
-  const { orders, capacity } = await lockDriver(id);
+  const { orders, capacity } = await lockDriver(id, preview);
   if (quantity(order) > capacity)
     throw new Failure(409, 'Vehicle capacity is ' + capacity + ' reams.');
   if (!orders.length) {
@@ -302,19 +301,22 @@ export async function groupOrder(order: Purchase) {
     );
   // Fence GPS writes while checking OSRM so a slow response cannot commit an obsolete plan.
   // $currentDate also serializes concurrent handoffs on an existing trip.
-  const existing = await Trip.findOneAndUpdate(
-    { _id: id },
-    { $currentDate: { updatedAt: true } },
-    { new: true },
-  );
-  await Order.updateMany(
-    { _id: { $in: orders.map((o) => o._id) } },
-    { $currentDate: { updatedAt: true } },
-  );
+  const existing = preview
+    ? await Trip.findById(id)
+    : await Trip.findOneAndUpdate(
+        { _id: id },
+        { $currentDate: { updatedAt: true } },
+        { new: true },
+      );
+  if (!preview)
+    await Order.updateMany(
+      { _id: { $in: orders.map((o) => o._id) } },
+      { $currentDate: { updatedAt: true } },
+    );
 
   if (orders.some((o) => o.shipment!.tripId !== existing?.tripId))
     throw new Failure(409, 'Resolve conflicting active assignments first.');
-  const clock = await readClock(),
+  const clock = await readClock(preview),
     now = new Date();
   if (existing) advanceRun(existing, clock, now);
   const s = first.shipment!;
@@ -399,6 +401,18 @@ export async function groupOrder(order: Purchase) {
     +sim,
     detail,
   );
+  if (preview) {
+    const remaining = extended ? await routeStops(here, current) : baseline;
+    return {
+      existingKm: remaining.total / 1000,
+      existingMinutes: remaining.ms / 60000,
+      km: (proposed.total - remaining.total) / 1000,
+      minutes: (proposed.ms - remaining.ms) / 60000,
+      detail,
+      shared: orders.map((o) => o._id).sort(),
+      stops: proposed.stops.map((t) => t.kind + ' ' + t.label),
+    };
+  }
   const tripId = existing?.tripId ?? randomUUID();
   const version = randomUUID();
   const run = existing ?? new Trip({ _id: id, tripId });

@@ -35,7 +35,8 @@ function load() {
   }
 }
 const predictor = load();
-export const modelInfo = () => (demo() && predictor ? predictor : null);
+export const modelInfo = (synthetic = demo()) =>
+  synthetic && predictor ? predictor : null;
 type History = Pick<
   Purchase,
   | 'status'
@@ -54,6 +55,7 @@ export function risk(
   po: Pick<Purchase, 'approvedAt' | 'due' | 'lead' | 'quantity'>,
   history: History[],
   now = new Date(),
+  synthetic = demo(),
 ) {
   const when = po.approvedAt ?? now;
   const past = history.filter((h) => h.closedAt && h.closedAt < when);
@@ -61,7 +63,7 @@ export function risk(
   const slack = (+po.due - +when) / day - po.lead;
   const month = when.getUTCMonth() + 1;
   const rain = month >= 6 && month <= 9;
-  const model = modelInfo();
+  const model = modelInfo(synthetic);
   if (model) {
     const features = [
       rate,

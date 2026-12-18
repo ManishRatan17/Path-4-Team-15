@@ -4,7 +4,7 @@ An end-to-end B2B paper supply chain and real-time shipment tracking platform wi
 
 ## Checkpoint 3
 
-Open **Admin → Procurement** for raw materials, supplier offers, inspections, payments, scorecards and mill production. See the [isolated demo and model guide](PROCUREMENT.md) for setup, the walkthrough and test commands.
+Open **Admin → Procurement** for raw materials, supplier offers, inspections, payments, scorecards and mill production. See the [procurement and model guide](PROCUREMENT.md) for setup, the walkthrough and test commands.
 
 ## Tech Stack
 

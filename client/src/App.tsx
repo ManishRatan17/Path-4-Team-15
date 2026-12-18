@@ -20,6 +20,7 @@ import type { Row } from './pages/Inventory';
 import { Shop, Orders, type Purchase } from './pages/Orders';
 import Tracking from './pages/Tracking';
 
+const Tower = lazy(() => import('./pages/Tower'));
 const Procurement = lazy(() => import('./pages/procurement/Procurement'));
 const Fleet = lazy(() => import('./pages/Fleet'));
 const Inventory = lazy(() => import('./pages/Inventory'));
@@ -100,18 +101,21 @@ function Dashboard({ actor }: { actor: Actor }) {
   const [search, setSearch] = useState('');
   const [selected, select] = useState('');
   const customer = actor.role === 'customer';
+  const [operational, openOperational] = useState(false);
   const [page, setPage] = useState(
-    location.hash === '#procurement' && admin
-      ? 'procurement'
-      : location.hash === '#fleet' && admin
-        ? 'fleet'
-        : location.hash === '#inventory' && admin
-          ? 'inventory'
-          : location.hash === '#shop' && customer
-            ? 'shop'
-            : location.hash === '#orders' && (admin || customer)
-              ? 'orders'
-              : 'shipments',
+    location.hash === '#tower' && admin
+      ? 'tower'
+      : location.hash === '#procurement' && admin
+        ? 'procurement'
+        : location.hash === '#fleet' && admin
+          ? 'fleet'
+          : location.hash === '#inventory' && admin
+            ? 'inventory'
+            : location.hash === '#shop' && customer
+              ? 'shop'
+              : location.hash === '#orders' && (admin || customer)
+                ? 'orders'
+                : 'shipments',
   );
   const orders = useQuery({
     queryKey: ['orders'],
@@ -161,6 +165,18 @@ function Dashboard({ actor }: { actor: Actor }) {
     const refreshMill = () => {
       if (admin) cache.invalidateQueries({ queryKey: ['procurement'] });
     };
+    if (admin)
+      for (const event of [
+        'connect',
+        'inventory:changed',
+        'orders:changed',
+        'options:changed',
+        'procurement:changed',
+        'shipments:changed',
+      ])
+        socket.on(event, () => {
+          void cache.invalidateQueries({ queryKey: ['tower'] });
+        });
     socket.on('procurement:changed', refreshMill);
     socket.on('inventory:changed', () => {
       refreshStock();
@@ -280,6 +296,14 @@ function Dashboard({ actor }: { actor: Actor }) {
         </small>
         {(admin || customer) && (
           <div className="tabs">
+            {admin && (
+              <button
+                aria-pressed={page === 'tower'}
+                onClick={() => setPage('tower')}
+              >
+                Control Tower
+              </button>
+            )}
             {customer && (
               <button
                 aria-pressed={page === 'shop'}
@@ -319,16 +343,28 @@ function Dashboard({ actor }: { actor: Actor }) {
             {admin && (
               <button
                 aria-pressed={page === 'procurement'}
-                onClick={() => setPage('procurement')}
+                onClick={() => {
+                  openOperational(false);
+                  setPage('procurement');
+                }}
               >
                 Procurement
               </button>
             )}
           </div>
         )}
-        {page === 'procurement' && admin ? (
+        {page === 'tower' && admin ? (
+          <Suspense fallback="Loading control tower…">
+            <Tower
+              go={(page) => {
+                openOperational(true);
+                setPage(page);
+              }}
+            />
+          </Suspense>
+        ) : page === 'procurement' && admin ? (
           <Suspense fallback="Loading procurement…">
-            <Procurement live={live} />
+            <Procurement live={live} operational={operational} />
           </Suspense>
         ) : page === 'fleet' && admin ? (
           <Suspense fallback="Loading fleet…">

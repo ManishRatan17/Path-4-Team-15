@@ -1,4 +1,6 @@
-﻿import { atomic } from '../../config/db.js';
+import { log } from '../tower/audit.js';
+import { guarded } from '../tower/capacity.js';
+import { atomic } from '../../config/db.js';
 import { warehouses } from './warehouse.model.js';
 import { Router } from 'express';
 import { authorize } from '../auth/auth.service.js';
@@ -23,7 +25,21 @@ router.get('/', async (_, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const shipment = await atomic(() =>
-      modify(req.body, res.locals.user.name + ' · ' + res.locals.user.id),
+      guarded(async () => {
+        const shipment = await modify(
+          req.body,
+          res.locals.user.name + ' · ' + res.locals.user.id,
+        );
+        if (shipment)
+          await log(
+            res.locals.user.id,
+            'Transfer',
+            shipment._id,
+            'Approved inventory forecast',
+            req.body,
+          );
+        return shipment;
+      }),
     );
     const admins = getSocketServer().to('admin');
     admins.emit('inventory:changed');
