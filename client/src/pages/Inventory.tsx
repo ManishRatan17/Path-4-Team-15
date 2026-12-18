@@ -15,6 +15,7 @@ export type Row = {
   site: string;
   sku: string;
   gsm: number;
+  price: number;
   size: string;
   version: number;
   day: string;
@@ -60,6 +61,71 @@ const format = (date: string) =>
     year: 'numeric',
     timeZone: 'Asia/Kolkata',
   });
+function WarehouseSettings({ row }: { row: Row }) {
+  const cache = useQueryClient();
+  const save = useMutation({
+    mutationFn: (lead: number) =>
+      api('/warehouses/' + row.site, 'PATCH', { lead }),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['inventory'] }),
+  });
+  return (
+    <details>
+      <summary>Warehouse settings</summary>
+      <form
+        className="movement"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(Number(new FormData(e.currentTarget).get('lead')));
+        }}
+      >
+        <label>
+          {place(row.site)} lead time for all products (days)
+          <input
+            type="number"
+            min="1"
+            max="90"
+            defaultValue={row.lead}
+            required
+            name="lead"
+          />
+        </label>
+        <button disabled={save.isPending}>Save lead time</button>
+        {save.error && <p role="alert">{save.error.message}</p>}
+      </form>
+    </details>
+  );
+}
+function Price({ row }: { row: Row }) {
+  const cache = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (price: number) =>
+      api('/orders/catalog/' + row.sku, 'PATCH', { price }),
+    onSuccess: () => cache.invalidateQueries({ queryKey: ['inventory'] }),
+  });
+  return (
+    <form
+      className="movement"
+      onSubmit={(e) => {
+        e.preventDefault();
+        mutation.mutate(Number(new FormData(e.currentTarget).get('price')));
+      }}
+    >
+      <label>
+        Shop price per ream (INR)
+        <input
+          name="price"
+          type="number"
+          required
+          min="1"
+          max="100000"
+          defaultValue={row.price}
+        />
+      </label>
+      <button disabled={mutation.isPending}>Save price</button>
+      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+    </form>
+  );
+}
 export default function Inventory({
   rows,
   track,
@@ -318,6 +384,8 @@ export default function Inventory({
                 <button disabled={edit.isPending}>Record</button>
               </form>
               {edit.isSuccess && <p role="status">Movement saved.</p>}
+              <WarehouseSettings key={row.site + row.lead} row={row} />
+              <Price key={row.sku + ':' + row.price} row={row} />
               {edit.error && <p role="alert">{edit.error.message}</p>}
               <details>
                 <summary>Stock movements ({row.movements.length})</summary>

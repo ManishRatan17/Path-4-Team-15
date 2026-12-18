@@ -39,7 +39,14 @@ export const create = z
   })
   .strict();
 export const change = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('cancel') }).strict(),
   z.object({ action: z.literal('assign'), driver: id }).strict(),
+  z.object({ action: z.literal('process') }).strict(),
+  z.object({ action: z.literal('ready') }).strict(),
+  z.object({ action: z.literal('pickup') }).strict(),
+  z.object({ action: z.literal('confirmDispatch') }).strict(),
+  z.object({ action: z.literal('transit') }).strict(),
+  z.object({ action: z.literal('out') }).strict(),
   z.object({ action: z.literal('dispatch') }).strict(),
   z.object({ action: z.literal('reach'), city: z.string() }).strict(),
   z.object({ action: z.literal('deliver') }).strict(),

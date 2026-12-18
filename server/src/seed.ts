@@ -1,4 +1,5 @@
-﻿import { seedInventory } from './modules/inventory/inventory.seed.js';
+﻿import { migrate } from './config/migrate.js';
+import { seedInventory } from './modules/inventory/inventory.seed.js';
 import mongoose from 'mongoose';
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
@@ -6,6 +7,7 @@ import { connectDatabase } from './config/db.js';
 import { User } from './modules/auth/auth.model.js';
 async function seed() {
   await connectDatabase();
+  await migrate();
   await seedInventory();
   for (const [role, name, alias] of [
     ['admin', 'Ananya Rao', 'admin'],

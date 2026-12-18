@@ -36,3 +36,9 @@ Thumbs.db
 # Coverage / Test artifacts
 coverage/
 .nyc_output/
+
+server/.procurement-demo.json
+
+env.local
+server/env.example
+client/env.example

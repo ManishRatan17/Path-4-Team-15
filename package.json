@@ -12,12 +12,23 @@
     "build:server": "npm --prefix server run build",
     "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
     "install:all": "npm install && npm --prefix server install && npm --prefix client install",
-    "test": "npm run build:server && node workflow.mjs"
+    "test": "npm run build:server && node workflow.mjs",
+    "test:procurement": "npm run build:server && node procurement.demo.test.mjs",
+    "procurement:seed": "npm run build:server && node tools/procurement.mjs seed",
+    "procurement:reset": "npm run build:server && node tools/procurement.mjs reset",
+    "procurement:start": "npm run build:server && node tools/procurement.mjs start",
+    "procurement:train": "python tools/procurement_demo.py --train",
+    "db:atlas": "node server/atlas.mjs",
+    "db:local": "node local-db.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
     "mongodb-memory-server-core": "^11.4.0",
     "playwright": "^1.65.1",
     "prettier": "^3.10.1"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "mongoose": "^9.13.6"
   }
 }

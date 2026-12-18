@@ -1,10 +1,15 @@
-﻿import { useEffect, useState } from 'react';
+import { DriverStops } from './pages/Lifecycle';
+import './pages/driverStops.css';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Layers, LogOut, Plus, Truck } from 'lucide-react';
 import { createSocketClient } from './lib/socket';
 import {
   api,
   logout,
+  type Fix,
+  type FleetTruck,
+  type Simulation,
   type Actor,
   type Shipment,
   type Options,
@@ -12,8 +17,11 @@ import {
 import { lazy, Suspense } from 'react';
 import './pages/inventory.css';
 import type { Row } from './pages/Inventory';
+import { Shop, Orders, type Purchase } from './pages/Orders';
 import Tracking from './pages/Tracking';
 
+const Procurement = lazy(() => import('./pages/procurement/Procurement'));
+const Fleet = lazy(() => import('./pages/Fleet'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 function Brand() {
   return (
@@ -91,9 +99,35 @@ function Dashboard({ actor }: { actor: Actor }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, select] = useState('');
-  const [inventory, setInventory] = useState(
-    location.hash === '#inventory' && admin,
+  const customer = actor.role === 'customer';
+  const [page, setPage] = useState(
+    location.hash === '#procurement' && admin
+      ? 'procurement'
+      : location.hash === '#fleet' && admin
+        ? 'fleet'
+        : location.hash === '#inventory' && admin
+          ? 'inventory'
+          : location.hash === '#shop' && customer
+            ? 'shop'
+            : location.hash === '#orders' && (admin || customer)
+              ? 'orders'
+              : 'shipments',
   );
+  const orders = useQuery({
+    queryKey: ['orders'],
+    queryFn: () => api<Purchase[]>('/orders'),
+    enabled: admin || customer,
+    refetchInterval: live ? false : 5000,
+  });
+  const pending = orders.data?.filter((o) => o.state === 'Pending').length ?? 0;
+  function track(id: string) {
+    select(id);
+    setSearch('');
+    setOpen(false);
+    save.reset();
+    setPage('shipments');
+    cache.invalidateQueries({ queryKey: ['shipments'] });
+  }
   const [sku, setSku] = useState('');
   const stock = useQuery({
     queryKey: ['inventory'],
@@ -115,17 +149,79 @@ function Dashboard({ actor }: { actor: Actor }) {
     window.history.replaceState(
       null,
       '',
-      '/' + actor.role + (inventory ? '#inventory' : ''),
+      '/' + actor.role + (page === 'shipments' ? '' : '#' + page),
     );
-  }, [inventory, actor.role]);
+  }, [page, actor.role]);
   useEffect(() => {
     const socket = createSocketClient();
     socket.auth = { token: sessionStorage.getItem('token') };
     const refresh = () => cache.invalidateQueries({ queryKey: ['shipments'] });
     const refreshStock = () =>
       cache.invalidateQueries({ queryKey: ['inventory'] });
-    socket.on('inventory:changed', refreshStock);
+    const refreshMill = () => {
+      if (admin) cache.invalidateQueries({ queryKey: ['procurement'] });
+    };
+    socket.on('procurement:changed', refreshMill);
+    socket.on('inventory:changed', () => {
+      refreshStock();
+      refreshMill();
+    });
+    const refreshOrders = () =>
+      cache.invalidateQueries({ queryKey: ['orders'] });
+    const refreshCatalog = () =>
+      cache.invalidateQueries({ queryKey: ['catalog'] });
+    const refreshCart = () => cache.invalidateQueries({ queryKey: ['cart'] });
+    socket.on('cart:changed', refreshCart);
+    socket.on('options:changed', () => {
+      cache.invalidateQueries({ queryKey: ['options'] });
+      cache.invalidateQueries({ queryKey: ['shipments', 'fleet'] });
+    });
+    socket.on(
+      'gps:position',
+      ({
+        id,
+        gps,
+        estimate,
+      }: {
+        id: string;
+        gps: Fix;
+        estimate: Shipment['estimate'];
+      }) => {
+        const apply = <T extends Shipment | FleetTruck>(s: T): T =>
+          s._id === id && (s.gps?.step ?? 0) < gps.step
+            ? { ...s, gps, estimate, eta: estimate?.arrival ?? s.eta }
+            : s;
+        cache.setQueryData<Shipment[]>(['shipments'], (rows) =>
+          rows?.map(apply),
+        );
+        if (admin)
+          cache.setQueryData<FleetTruck[]>(['shipments', 'fleet'], (rows) =>
+            rows?.map(apply),
+          );
+        cache.setQueryData<Purchase[]>(['orders'], (rows) =>
+          rows?.map((o) => {
+            if (!o.shipment) return o;
+            const shipment = apply(o.shipment);
+            return shipment === o.shipment ? o : { ...o, shipment, estimate };
+          }),
+        );
+      },
+    );
+    if (admin)
+      socket.on('simulation:changed', (next: Simulation) =>
+        cache.setQueryData<Simulation>(['simulation'], (old) =>
+          old && old.revision > next.revision ? old : next,
+        ),
+      );
+    socket.on('orders:changed', refreshOrders);
+    socket.on('catalog:changed', refreshCatalog);
     socket.on('connect', () => {
+      refreshMill();
+      if (admin) cache.invalidateQueries({ queryKey: ['simulation'] });
+      refreshCart();
+      cache.invalidateQueries({ queryKey: ['options'] });
+      refreshOrders();
+      refreshCatalog();
       setLive(true);
       refreshStock();
       refresh();
@@ -142,7 +238,7 @@ function Dashboard({ actor }: { actor: Actor }) {
       socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [actor.role, cache]);
+  }, [admin, cache]);
   const save = useMutation({
     mutationFn: ({ id, body }: { id?: string; body: unknown }) =>
       api<Shipment>(
@@ -159,7 +255,7 @@ function Dashboard({ actor }: { actor: Actor }) {
     onSettled: () => cache.invalidateQueries({ queryKey: ['shipments'] }),
   });
   const rows = (list.data ?? []).filter((s) =>
-    (s._id + ' ' + s.stops.at(-1))
+    (s._id + ' ' + s.stops[0] + ' ' + s.stops.at(-1))
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
@@ -182,34 +278,83 @@ function Dashboard({ actor }: { actor: Actor }) {
         <small>
           {actor.role === 'delivery' ? 'Delivery person' : actor.role} portal
         </small>
-        {admin && (
+        {(admin || customer) && (
           <div className="tabs">
+            {customer && (
+              <button
+                aria-pressed={page === 'shop'}
+                onClick={() => setPage('shop')}
+              >
+                Shop
+              </button>
+            )}
             <button
-              aria-pressed={!inventory}
-              onClick={() => setInventory(false)}
+              aria-pressed={page === 'orders'}
+              onClick={() => setPage('orders')}
+            >
+              Orders{pending ? ' (' + pending + ')' : ''}
+            </button>
+            <button
+              aria-pressed={page === 'shipments'}
+              onClick={() => setPage('shipments')}
             >
               Shipments
             </button>
-            <button aria-pressed={inventory} onClick={() => setInventory(true)}>
-              Inventory
-            </button>
+            {admin && (
+              <button
+                aria-pressed={page === 'fleet'}
+                onClick={() => setPage('fleet')}
+              >
+                Live Fleet
+              </button>
+            )}
+            {admin && (
+              <button
+                aria-pressed={page === 'inventory'}
+                onClick={() => setPage('inventory')}
+              >
+                Inventory
+              </button>
+            )}
+            {admin && (
+              <button
+                aria-pressed={page === 'procurement'}
+                onClick={() => setPage('procurement')}
+              >
+                Procurement
+              </button>
+            )}
           </div>
         )}
-        {inventory ? (
+        {page === 'procurement' && admin ? (
+          <Suspense fallback="Loading procurement…">
+            <Procurement live={live} />
+          </Suspense>
+        ) : page === 'fleet' && admin ? (
+          <Suspense fallback="Loading fleet…">
+            <Fleet live={live} track={track} />
+          </Suspense>
+        ) : page === 'shop' ? (
+          <Shop actor={actor} live={live} complete={() => setPage('orders')} />
+        ) : page === 'orders' ? (
+          orders.error ? (
+            <p role="alert">{orders.error.message}</p>
+          ) : orders.data ? (
+            <Orders
+              orders={orders.data}
+              admin={admin}
+              options={options}
+              track={track}
+            />
+          ) : (
+            'Loading orders...'
+          )
+        ) : page === 'inventory' ? (
           <>
             {stock.error && <p role="alert">{stock.error.message}</p>}
             {stock.data ? (
               <Suspense fallback="Loading inventory...">
-                <Inventory
-                  rows={stock.data}
-                  track={(id) => {
-                    select(id);
-                    setSearch('');
-                    setOpen(false);
-                    save.reset();
-                    setInventory(false);
-                  }}
-                />
+                <Inventory rows={stock.data} track={track} />
               </Suspense>
             ) : (
               'Loading inventory...'
@@ -327,6 +472,9 @@ function Dashboard({ actor }: { actor: Actor }) {
             {(error || list.error || save.error) && (
               <p role="alert">{(error || list.error || save.error)?.message}</p>
             )}
+            {actor.role === 'delivery' && (
+              <DriverStops items={list.data ?? []} track={track} />
+            )}
             <div className="grid">
               <aside>
                 <input
@@ -344,7 +492,7 @@ function Dashboard({ actor }: { actor: Actor }) {
                     }}
                   >
                     <b>
-                      <Truck size={17} /> Bengaluru → {s.stops.at(-1)}
+                      <Truck size={17} /> {s.stops[0]} → {s.stops.at(-1)}
                     </b>
                     <code>{s._id}</code>
                     <span>

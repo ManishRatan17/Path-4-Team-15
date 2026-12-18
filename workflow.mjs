@@ -1,19 +1,24 @@
-﻿import { MongoMemoryServer } from 'mongodb-memory-server-core';
+﻿import { ordering } from './ordering.test.mjs';
+import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { createServer as vite } from './client/node_modules/vite/dist/node/index.js';
 import mongoose from './server/node_modules/mongoose/index.js';
-const db = await MongoMemoryServer.create();
+const db = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 let server, io, web, browser;
 try {
   process.env.MONGODB_URI = db.getUri('tracking');
   process.env.CLIENT_ORIGIN = 'http://127.0.0.1:15173';
   const accounts = Object.fromEntries(
-    execFileSync(process.execPath, ['server/dist/seed.js'], {
-      encoding: 'utf8',
-    })
+    (
+      await promisify(execFile)(process.execPath, ['server/dist/seed.js'], {
+        windowsHide: true,
+        encoding: 'utf8',
+      })
+    ).stdout
       .trim()
       .split(/\r?\n/)
       .map((s) => s.split(' ')),
@@ -60,6 +65,50 @@ try {
       },
       body: JSON.stringify(body),
     });
+  for (const page of [customer, driver]) {
+    assert.equal((await request(page, '/fleet')).status, 403);
+    assert.equal(
+      await page.getByText('Live Fleet', { exact: true }).count(),
+      0,
+    );
+  }
+  assert.deepEqual(await (await request(admin, '/fleet')).json(), []);
+  // Prime the manual road cache so multi-route browser assertions work offline.
+  if (process.env.LIVE_OSRM !== '1') {
+    const { checkpointRoad, waypoints } =
+      await import('./server/dist/modules/shipments/gps.route.js');
+    const { routes } =
+      await import('./server/dist/modules/shipments/shipments.schema.js');
+    const { encode } =
+      await import('./server/node_modules/@googlemaps/polyline-codec/dist/index.esm.js');
+    const original = globalThis.fetch;
+    try {
+      for (const stops of Object.values(routes)) {
+        globalThis.fetch = async () =>
+          Response.json({
+            code: 'Ok',
+            routes: [
+              {
+                distance: 900000,
+                geometry: encode(
+                  stops.map((s) => waypoints[s]),
+                  6,
+                ),
+                legs: stops
+                  .slice(1)
+                  .map(() => ({ distance: 900000 / (stops.length - 1) })),
+              },
+            ],
+          });
+        assert.equal((await checkpointRoad(stops)).points.length, stops.length);
+      }
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const watcher = await login('admin');
+  await watcher.getByText('Live Fleet', { exact: true }).click();
+  await watcher.getByText(/No active shipments/).waitFor();
   await admin.getByText('New shipment').click();
   await admin.locator('[name=destination]').selectOption('Sriperumbudur');
   await admin.locator('[name=customer]').selectOption({ label: 'Cedar Press' });
@@ -85,6 +134,14 @@ try {
   );
   await driver.getByText('Start transit').click();
   await Promise.all([see(admin, 'In transit'), see(customer, 'In transit')]);
+  const single = await (await request(admin, '/fleet')).json();
+  await watcher
+    .locator('.fleet-map .truck.checkpoint')
+    .waitFor({ timeout: 4000 });
+  assert.equal(single.length, 1);
+  assert.equal(single[0].source, 'checkpoint');
+  assert.equal(single[0].driverName, 'Ravi Kumar');
+  assert.ok(single[0].dispatchedAt);
   assert.equal((await request(driver, id, { action: 'deliver' })).status, 409);
   assert.equal(
     (await request(driver, id, { action: 'reach', city: 'Vellore' })).status,
@@ -116,6 +173,7 @@ try {
   }
   await driver.getByText('Confirm delivery').click();
   await Promise.all([see(admin, 'Delivered'), see(customer, 'Delivered')]);
+  await watcher.getByText(/No active shipments/).waitFor({ timeout: 4000 });
   await customer.reload();
   await see(customer, 'Delivered');
   assert.equal(await customer.locator('.event').count(), 9);
@@ -169,7 +227,7 @@ try {
   );
   assert.equal(result.daily, 17.5);
   assert.equal(result.reorder, 88);
-  const watcher = await login('admin');
+  await watcher.getByRole('button', { name: 'Shipments', exact: true }).click();
   const inventory = async (page, body) =>
     fetch(url + '/api/inventory', {
       method: body ? 'POST' : 'GET',
@@ -325,12 +383,12 @@ try {
     (
       await request(admin, orderId, {
         action: 'assign',
-        driver: people.find((p) => p.name === 'Ravi Kumar')._id,
+        driver: people.find((p) => p.name === 'Meera Shah')._id,
       })
     ).status,
     200,
   );
-  const dispatch = () => request(driver, orderId, { action: 'dispatch' });
+  const dispatch = () => request(second, orderId, { action: 'dispatch' });
   assert.deepEqual(
     (await Promise.all([dispatch(), dispatch()])).map((r) => r.status).sort(),
     [200, 409],
@@ -362,6 +420,21 @@ try {
     ).status,
     200,
   );
+  await ordering({
+    url,
+    customer,
+    admin,
+    other,
+    driver,
+    second,
+    watcher,
+    request,
+    read,
+  });
+  const { testMill } = await import('./procurement.test.mjs');
+  await testMill({ url, admin, customer, driver });
+  const { databaseTests } = await import('./database.test.mjs');
+  await databaseTests({ url, admin, customer, mongoose, read });
   console.log(
     'Inventory forecast, reservation, dispatch, receipt, demand, live alerts and duplicate protection passed',
   );

@@ -1,0 +1,66 @@
+﻿.road-map {
+  height: clamp(250px, 36vh, 410px);
+  width: 100%;
+  border-radius: 12px;
+  isolation: isolate;
+  margin: 10px 0;
+  background: #e5edf2;
+}
+.road-map.picker {
+  height: 205px;
+}
+.road-map .road-icon {
+  border: 2px solid white;
+  border-radius: 50%;
+  color: white;
+  box-shadow: 0 2px 6px #10294255;
+  display: grid;
+  place-items: center;
+  background: #07695f;
+}
+.road-map .destination {
+  background: #ae412e;
+}
+.road-map .truck {
+  background: #143259;
+}
+.road-map .leaflet-control-attribution {
+  font-size: 10px;
+}
+.tile-error {
+  position: absolute;
+  z-index: 450;
+  right: 10px;
+  top: 10px;
+  background: white;
+  padding: 5px;
+}
+.road-caption {
+  font-size: 13px;
+  color: #49607a;
+}
+
+.road-map .truck:after {
+  content: '';
+  position: absolute;
+  bottom: -10px;
+  left: 8px;
+  border: 6px solid transparent;
+  border-top: 9px solid #143259;
+  border-bottom: 0;
+}
+.route-key {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.route-key svg:first-child {
+  color: #07695f;
+}
+.route-key svg:last-child {
+  color: #ae412e;
+}
+.road-map .leaflet-marker-icon:focus-visible {
+  outline: 3px solid #f4ad30;
+}

@@ -21,7 +21,10 @@ export function initializeSocket(httpServer: HttpServer): SocketIOServer {
   });
   io.on('connection', (socket) => {
     const actor = socket.data.actor;
-    socket.join(actor.role === 'admin' ? 'admin' : actor.id);
+    // Per-user membership lets account deactivation disconnect admin viewers too.
+    socket.join(actor.id);
+    if (actor.role === 'admin') socket.join('admin');
+    if (actor.role === 'customer') socket.join('catalog');
     const timeout = setTimeout(
       () => socket.disconnect(true),
       Math.min(2147483647, Math.max(0, actor.expires - Date.now())),

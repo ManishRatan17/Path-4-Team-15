@@ -16,7 +16,11 @@ router.post('/login', async (req, res, next) => {
       })
       .parse(req.body);
     const user = await User.findOne({ email: login.email }).select('+password');
-    if (!user || !(await bcrypt.compare(login.password, user.password)))
+    if (
+      !user ||
+      user.disabled ||
+      !(await bcrypt.compare(login.password, user.password))
+    )
       return void res
         .status(401)
         .json({ error: 'Incorrect email or password.' });

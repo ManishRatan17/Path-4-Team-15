@@ -6,6 +6,7 @@ export async function seedInventory() {
   const now = Date.now();
   for (const [size, gsm, levels, rates] of [
     ['A4', 80, [3400, 90, 820], [48, 38, 25]],
+    ['A4', 75, [2200, 350, 420], [32, 22, 15]],
     ['A4', 70, [2500, 610, 205], [42, 24, 33]],
     ['A3', 100, [1200, 320, 310], [18, 12, 9]],
     ['A5', 90, [850, 230, 190], [13, 0, 6]],
@@ -36,19 +37,8 @@ export async function seedInventory() {
         ...sales.filter((m) => m.quantity),
       ];
     });
-    await Product.updateOne(
-      { _id: size + '-' + gsm },
-      {
-        $setOnInsert: {
-          size,
-          gsm,
-          simulated: true,
-          movements,
-          shipments: [],
-          __v: 0,
-        },
-      },
-      { upsert: true },
-    );
+    const id = size + '-' + gsm;
+    if (!(await Product.exists({ _id: id })))
+      await Product.create({ _id: id, size, gsm, simulated: true, movements });
   }
 }

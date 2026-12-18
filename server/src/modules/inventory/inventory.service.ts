@@ -5,7 +5,15 @@ import { Product, type Stock, type Load } from './inventory.model.js';
 import { sites, type Site, operation } from './inventory.schema.js';
 import { DAY, indiaDay, forecast } from './inventory.forecast.js';
 
-export function snapshot(product: Stock, now = Date.now()) {
+import { defaults, warehouses } from './warehouse.model.js';
+export function unitPrice(p: Stock) {
+  return p.price;
+}
+export function snapshot(
+  product: Stock,
+  now = Date.now(),
+  directory: ReadonlyArray<{ _id: string; lead: number }> = defaults,
+) {
   const day = indiaDay(now);
   const rows = sites.map((site) => {
     const moves = product.movements.filter((m) => m.site === site);
@@ -16,42 +24,31 @@ export function snapshot(product: Stock, now = Date.now()) {
     )
       .filter((d) => start && d >= start)
       .map((date) => ({ date, quantity: 0 }));
-    let onHand = 0,
-      reserved = 0;
+    const balance = product.inventory.find((row) => row.site === site);
+    if (!balance)
+      throw new Failure(409, 'Missing inventory balance. Run migration.');
+    const { onHand, reserved, available } = balance;
     for (const move of moves) {
-      const q = move.quantity;
-      switch (move.kind) {
-        case 'customerDispatch':
-        case 'sale': {
-          if (move.kind === 'customerDispatch') reserved -= q;
-          const bin = demand.find(
-            (d) => d.date === indiaDay(move.at.getTime()),
-          );
-          if (bin) bin.quantity += q;
-          onHand -= q;
-          break;
-        }
-        case 'reserve':
-          reserved += q;
-          break;
-        case 'dispatch':
-          reserved -= q;
-          onHand -= q;
-          break;
-        default:
-          onHand += q;
-      }
+      if (move.kind !== 'sale' && move.kind !== 'customerDispatch') continue;
+      const date = indiaDay(move.at.getTime());
+      const bin = demand.find((d) => d.date === date);
+      if (bin) bin.quantity += move.quantity;
     }
-    const available = onHand - reserved;
     const pending = product.shipments.find(
-      (s) => s.transfer && !s.receivedAt && s.stops.at(-1) === site,
+      (s) =>
+        s.transfer &&
+        s.status !== 'Cancelled' &&
+        !s.receivedAt &&
+        s.stops.at(-1) === site,
     );
     const incoming = pending?.quantity ?? 0;
     const transit =
       pending && ['In transit', 'Arrived', 'Delivered'].includes(pending.status)
         ? incoming
         : 0;
-    const lead = site === 'Bengaluru' ? 5 : site === 'Mumbai' ? 3 : 2;
+    const lead =
+      directory.find((w) => w._id === site)?.lead ??
+      defaults.find((w) => w._id === site)!.lead;
     const prediction = forecast(
       demand.map((d) => d.quantity),
       available,
@@ -64,6 +61,7 @@ export function snapshot(product: Stock, now = Date.now()) {
       sku: product._id,
       size: product.size,
       gsm: product.gsm,
+      price: unitPrice(product),
       version: product.__v,
       simulated: product.simulated,
       day,
@@ -92,7 +90,8 @@ export function snapshot(product: Stock, now = Date.now()) {
 }
 export async function stock(sku: string) {
   const product = await Product.findById(sku);
-  if (!product) throw new Failure(404, 'Unknown paper product.');
+  if (!product || product.archived)
+    throw new Failure(404, 'Unknown paper product.');
   return product;
 }
 export async function reserve(
@@ -104,9 +103,13 @@ export async function reserve(
   customer?: string,
   requestId?: string,
 ) {
+  if (!(await warehouses()).some((w) => w._id === destination))
+    throw new Failure(409, 'Warehouse inactive.');
   if (requestId && product.movements.some((m) => m.requestId === requestId))
     throw new Failure(409, 'Reservation already recorded.');
-  if (snapshot(product)[0].available < quantity)
+  if (
+    product.inventory.find((i) => i.site === 'Bengaluru')!.available < quantity
+  )
     throw new Failure(409, 'Insufficient available stock at Bengaluru.');
   const id = 'DM-' + randomUUID().toUpperCase();
   product.shipments.push({
@@ -133,30 +136,26 @@ export async function reserve(
 export async function modify(body: unknown, actor: string) {
   const input = operation.parse(body);
   if (input.action === 'create') {
-    const result = await Product.updateOne(
-      { _id: input.size + '-' + input.gsm },
-      {
-        $setOnInsert: {
-          size: input.size,
-          gsm: input.gsm,
-          shipments: [],
-          __v: 0,
-          movements: sites.map((site) => ({
-            site,
-            kind: 'opening',
-            quantity: 0,
-            actor,
-          })),
-        },
-      },
-      { upsert: true },
-    );
-    if (!result.upsertedCount)
-      throw new Failure(409, 'Product already exists.');
+    await Product.create({
+      _id: input.size + '-' + input.gsm,
+      size: input.size,
+      gsm: input.gsm,
+      movements: sites.map((site) => ({
+        site,
+        kind: 'opening',
+        quantity: 0,
+        actor,
+      })),
+    });
     return;
   }
   const product = await stock(input.sku);
-  const row = snapshot(product).find((r) => r.site === input.site)!;
+  const directory = await warehouses();
+  if (!directory.some((w) => w._id === input.site))
+    throw new Failure(409, 'Warehouse inactive.');
+  const row = snapshot(product, Date.now(), directory).find(
+    (r) => r.site === input.site,
+  )!;
   if (input.version !== row.version)
     throw new Failure(409, 'Stock changed. Review the updated forecast.');
   if (input.action === 'approve') {

@@ -1,0 +1,149 @@
+.procurement {
+  overflow-wrap: anywhere;
+}
+.procurement .actions,
+.cp-kpis,
+.cp-columns,
+.procurement .fields,
+.cp-bars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+.procurement .actions > input,
+.procurement .actions > select {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+.procurement .quiet {
+  color: #184567;
+  background: #e7eef5;
+}
+.procurement button {
+  padding: 9px 14px;
+  font-size: 14px;
+}
+.procurement article,
+.procurement .row {
+  margin: 12px 0;
+}
+.procurement h2 {
+  font-size: 19px;
+}
+.procurement p,
+.procurement code,
+.procurement summary {
+  font-size: 14px;
+  margin: 8px 0;
+  color: #486179;
+}
+.procurement code {
+  display: block;
+}
+.procurement summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.procurement .warn,
+.procurement [role='alert'] {
+  color: #9a481e;
+  background: #fff2df;
+  padding: 8px;
+  border-radius: 8px;
+}
+.cp-kpis > button {
+  flex: 1 1 150px;
+  display: grid;
+  background: #fff;
+  border: 1px solid #dce6ef;
+  color: #075d56;
+  text-align: left;
+  justify-content: start;
+  min-height: 96px;
+}
+.cp-kpis b {
+  font-size: 21px;
+}
+.cp-columns {
+  align-items: stretch;
+  margin: 0;
+}
+.cp-columns > article {
+  flex: 1 1 330px;
+  min-width: 0;
+}
+.cp-bars {
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 85px;
+}
+.cp-bars div {
+  flex: 1;
+  text-align: center;
+  font-size: 11px;
+  color: #49637a;
+  min-width: 26px;
+}
+.cp-bars i {
+  display: block;
+  border-radius: 5px 5px 0 0;
+  background: #128678;
+  margin: 2px 0;
+}
+.cp-scroll {
+  max-height: 240px;
+  overflow: auto;
+}
+.cp-scroll button {
+  margin: 8px 0;
+  text-align: left;
+}
+.procurement dialog {
+  color: inherit;
+  border: none;
+  border-radius: 16px;
+  max-height: 88vh;
+  width: min(94vw, 590px);
+  padding: 25px;
+}
+.procurement dialog::backdrop {
+  background: #10294288;
+}
+.procurement .fields {
+  align-items: end;
+}
+.procurement fieldset {
+  border: 1px solid #dbe3eb;
+  border-radius: 10px;
+  min-width: 0;
+  padding: 14px;
+}
+.procurement .fields label {
+  flex: 1 1 195px;
+  min-width: 0;
+  font-size: 14px;
+}
+.procurement .fields select {
+  width: 100%;
+}
+.procurement button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.tabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .procurement article {
+    padding: 15px;
+  }
+  .procurement .actions > * {
+    flex: 1 1 auto;
+  }
+  .procurement h1 {
+    font-size: 26px;
+  }
+}

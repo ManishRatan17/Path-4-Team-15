@@ -11,7 +11,7 @@ export async function identity(token: unknown) {
     });
     if (typeof payload === 'string' || !payload.exp || !payload.sub) return;
     const user = await User.findById(payload.sub);
-    if (user)
+    if (user && !user.disabled)
       return {
         id: user.id as string,
         role: user.role,

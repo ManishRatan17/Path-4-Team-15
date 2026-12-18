@@ -1,0 +1,37 @@
+.driver-stops {
+  background: white;
+  border: 1px solid #dae5ed;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.driver-stops p {
+  color: #49607a;
+  font-size: 14px;
+  margin: 6px 0;
+}
+.driver-stops ol {
+  padding: 0;
+  list-style: none;
+}
+.driver-stops li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px;
+  border-top: 1px solid #dae5ed;
+  font-size: 14px;
+}
+.driver-stops li:first-child {
+  background: #ebfaf6;
+  color: #07695f;
+}
+.driver-stops li b {
+  flex: 1 1 180px;
+}
+.driver-stops button {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  max-width: 100%;
+}
